@@ -21,14 +21,67 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import AirscapeClient, AirscapeError
 from .const import (
+    ACTION_PREFIX,
+    ALARM_STATES,
+    CLOSE_WHEN,
+    CONF_ALARM_CODE,
+    CONF_ALARM_PANEL,
+    CONF_ASK_TIMEOUT,
+    CONF_BYPASS_FAN,
+    CONF_BYPASS_RUN_MODE,
+    CONF_CLOSE_SHADES,
+    CONF_CLOSE_WHEN,
+    CONF_CONSTANT_ONLY_IF_OFF,
+    CONF_COOLING_MARGIN,
+    CONF_COOLING_MAX_OUTDOOR,
+    CONF_DISARM_METHOD,
+    CONF_DISARM_MODE,
+    CONF_DISARM_SCRIPT,
+    CONF_DISARM_SKIP_ENTITY,
+    CONF_FAN_STOP_DELAY,
+    CONF_FAN_STOP_RUN_MODE_OFF,
+    CONF_GUARD_ALARM_ENTITY,
+    CONF_GUARD_ALARM_STATES,
+    CONF_GUARD_WINDOWS,
+    CONF_INDOOR_RULE,
+    CONF_INDOOR_SENSORS,
+    CONF_MANUAL_START,
     CONF_MAX_SPEED,
     CONF_MINIMUM_SPEED,
+    CONF_MULTI_STEPS,
+    CONF_NOTIFY_BLOCKED,
+    CONF_NOTIFY_BYPASS,
+    CONF_NOTIFY_SAFETY,
+    CONF_NOTIFY_TARGETS,
+    CONF_OPEN_SHADES,
+    CONF_OPEN_WHEN,
+    CONF_OUTDOOR_RULE,
+    CONF_OUTDOOR_SENSORS,
+    CONF_PROGRAM_DELAY,
+    CONF_PROGRAM_ENTITY,
+    CONF_PROGRAM_IF_ALREADY,
+    CONF_PROGRAM_STATE,
     CONF_SCAN_INTERVAL,
+    CONF_TOO_WARM_DELAY,
+    CONF_TOO_WARM_MARGIN,
+    CONF_TOO_WARM_RUN_MODE_OFF,
+    CONF_WAKE_CONSTANT,
+    CONF_WAKE_MULTI_STEPS,
+    CONF_WAKE_TIME,
+    CONF_WINDOWS_DELAY,
+    CONF_WINDOWS_ENTITIES,
+    CONF_WINDOWS_LABEL,
     DEFAULT_MINIMUM_SPEED,
-    DEFAULT_SCAN_INTERVAL,
+    DEFAULTS,
+    DISARM_METHODS,
     DOMAIN,
+    EVENT_TYPES,
+    MANUAL_START_OPTIONS,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    OPEN_WHEN,
+    PRESET_NAMES,
+    RULES,
     RUN_MODES,
     SPEED_PRESETS,
 )
@@ -109,38 +162,288 @@ class AirscapeConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class AirscapeOptionsFlow(OptionsFlow):
-    """Settings, and copying values over from the old helpers."""
+    """Settings, the engine's options, and copying values over from the old helpers."""
+
+    def _get(self, key: str) -> Any:
+        value = self.config_entry.options.get(key, DEFAULTS.get(key))
+        return DEFAULTS.get(key) if value is None else value
+
+    def _save(self, user_input: dict[str, Any], keys: list[str]) -> ConfigFlowResult:
+        """Store a page. A field left empty is stored as cleared."""
+        options = dict(self.config_entry.options)
+        for key in keys:
+            value = user_input.get(key)
+            if value in (None, ""):
+                default = DEFAULTS.get(key)
+                value = [] if isinstance(default, list) else (
+                    "" if isinstance(default, str) else None
+                )
+            options[key] = value
+        return self.async_create_entry(data=options)
+
+    def _form(self, step_id: str, fields: dict[Any, Any]) -> ConfigFlowResult:
+        return self.async_show_form(step_id=step_id, data_schema=vol.Schema(fields))
+
+    def _opt(self, key: str) -> vol.Optional:
+        """An optional field that shows the current value and can be cleared."""
+        value = self._get(key)
+        if value in (None, "", []):
+            return vol.Optional(key)
+        return vol.Optional(key, description={"suggested_value": value})
+
+    def _req(self, key: str) -> vol.Required:
+        return vol.Required(key, default=self._get(key))
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        return self.async_show_menu(step_id="init", menu_options=["settings", "import"])
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=[
+                "settings",
+                "temperatures",
+                "program",
+                "safety",
+                "shades",
+                "alarm",
+                "notifications",
+                "actions",
+                "import",
+            ],
+        )
 
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        options = self.config_entry.options
+        keys = [CONF_MINIMUM_SPEED, CONF_SCAN_INTERVAL, CONF_MAX_SPEED]
         if user_input is not None:
-            return self.async_create_entry(
-                data={**options, **{k: int(v) for k, v in user_input.items()}}
+            return self._save({k: int(v) for k, v in user_input.items()}, keys)
+        return self._form(
+            "settings",
+            {
+                self._req(CONF_MINIMUM_SPEED): _box(1, 10),
+                self._req(CONF_SCAN_INTERVAL): _box(
+                    MIN_SCAN_INTERVAL, MAX_SCAN_INTERVAL, UnitOfTime.SECONDS
+                ),
+                self._req(CONF_MAX_SPEED): _box(0, 10),
+            },
+        )
+
+    async def async_step_temperatures(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        keys = [
+            CONF_INDOOR_SENSORS,
+            CONF_INDOOR_RULE,
+            CONF_OUTDOOR_SENSORS,
+            CONF_OUTDOOR_RULE,
+            CONF_COOLING_MARGIN,
+            CONF_COOLING_MAX_OUTDOOR,
+        ]
+        if user_input is not None:
+            return self._save(user_input, keys)
+        temp = selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                domain="sensor", device_class="temperature", multiple=True
             )
-        return self.async_show_form(
-            step_id="settings",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_MINIMUM_SPEED,
-                        default=options.get(CONF_MINIMUM_SPEED, DEFAULT_MINIMUM_SPEED),
-                    ): _box(1, 10),
-                    vol.Required(
-                        CONF_SCAN_INTERVAL,
-                        default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-                    ): _box(MIN_SCAN_INTERVAL, MAX_SCAN_INTERVAL, UnitOfTime.SECONDS),
-                    vol.Required(
-                        CONF_MAX_SPEED, default=options.get(CONF_MAX_SPEED, 0)
-                    ): _box(0, 10),
-                }
-            ),
+        )
+        unit = self.hass.config.units.temperature_unit
+        return self._form(
+            "temperatures",
+            {
+                self._opt(CONF_INDOOR_SENSORS): temp,
+                self._req(CONF_INDOOR_RULE): _choice(RULES, "rule"),
+                self._opt(CONF_OUTDOOR_SENSORS): temp,
+                self._req(CONF_OUTDOOR_RULE): _choice(RULES, "rule"),
+                self._req(CONF_COOLING_MARGIN): _box(0, 30, unit, step=0.5),
+                self._opt(CONF_COOLING_MAX_OUTDOOR): _box(-40, 120, unit, step=0.5),
+            },
+        )
+
+    async def async_step_program(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        keys = [
+            CONF_PROGRAM_ENTITY,
+            CONF_PROGRAM_STATE,
+            CONF_PROGRAM_DELAY,
+            CONF_PROGRAM_IF_ALREADY,
+            CONF_MULTI_STEPS,
+            CONF_CONSTANT_ONLY_IF_OFF,
+            CONF_WAKE_TIME,
+            CONF_WAKE_MULTI_STEPS,
+            CONF_WAKE_CONSTANT,
+            CONF_MANUAL_START,
+        ]
+        if user_input is not None:
+            return self._save(user_input, keys)
+        return self._form(
+            "program",
+            {
+                self._opt(CONF_PROGRAM_ENTITY): selector.EntitySelector(),
+                self._opt(CONF_PROGRAM_STATE): selector.TextSelector(),
+                self._req(CONF_PROGRAM_DELAY): _box(0, 240, UnitOfTime.MINUTES),
+                self._req(CONF_PROGRAM_IF_ALREADY): selector.BooleanSelector(),
+                self._opt(CONF_MULTI_STEPS): _steps(),
+                self._req(CONF_CONSTANT_ONLY_IF_OFF): selector.BooleanSelector(),
+                self._opt(CONF_WAKE_TIME): selector.TimeSelector(),
+                self._opt(CONF_WAKE_MULTI_STEPS): _steps(),
+                self._req(CONF_WAKE_CONSTANT): _choice(PRESET_NAMES, "preset"),
+                self._req(CONF_MANUAL_START): _choice(MANUAL_START_OPTIONS, "manual_start"),
+            },
+        )
+
+    async def async_step_safety(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        keys = [
+            CONF_WINDOWS_LABEL,
+            CONF_WINDOWS_ENTITIES,
+            CONF_WINDOWS_DELAY,
+            CONF_TOO_WARM_MARGIN,
+            CONF_TOO_WARM_DELAY,
+            CONF_TOO_WARM_RUN_MODE_OFF,
+            CONF_FAN_STOP_DELAY,
+            CONF_FAN_STOP_RUN_MODE_OFF,
+            CONF_GUARD_WINDOWS,
+            CONF_GUARD_ALARM_ENTITY,
+            CONF_GUARD_ALARM_STATES,
+        ]
+        if user_input is not None:
+            return self._save(user_input, keys)
+        unit = self.hass.config.units.temperature_unit
+        return self._form(
+            "safety",
+            {
+                self._opt(CONF_WINDOWS_LABEL): selector.LabelSelector(),
+                self._opt(CONF_WINDOWS_ENTITIES): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        domain=["binary_sensor", "cover"], multiple=True
+                    )
+                ),
+                self._req(CONF_WINDOWS_DELAY): _box(0, 600, UnitOfTime.SECONDS),
+                self._req(CONF_TOO_WARM_MARGIN): _box(-10, 30, unit, step=0.5),
+                self._req(CONF_TOO_WARM_DELAY): _box(0, 120, UnitOfTime.MINUTES),
+                self._req(CONF_TOO_WARM_RUN_MODE_OFF): selector.BooleanSelector(),
+                self._req(CONF_FAN_STOP_DELAY): _box(0, 3600, UnitOfTime.SECONDS),
+                self._req(CONF_FAN_STOP_RUN_MODE_OFF): selector.BooleanSelector(),
+                self._req(CONF_GUARD_WINDOWS): selector.BooleanSelector(),
+                self._opt(CONF_GUARD_ALARM_ENTITY): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="alarm_control_panel")
+                ),
+                self._req(CONF_GUARD_ALARM_STATES): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=ALARM_STATES, multiple=True, translation_key="alarm_state"
+                    )
+                ),
+            },
+        )
+
+    async def async_step_shades(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        keys = [CONF_OPEN_SHADES, CONF_OPEN_WHEN, CONF_CLOSE_SHADES, CONF_CLOSE_WHEN, CONF_ASK_TIMEOUT]
+        if user_input is not None:
+            return self._save(user_input, keys)
+        return self._form(
+            "shades",
+            {
+                self._opt(CONF_OPEN_SHADES): selector.ObjectSelector(
+                    selector.ObjectSelectorConfig(
+                        multiple=True,
+                        label_field="entity",
+                        fields={
+                            "entity": {
+                                "required": True,
+                                "selector": {"entity": {"domain": "cover"}},
+                            },
+                            "position": {
+                                "required": True,
+                                "selector": {
+                                    "number": {"min": 0, "max": 100, "unit_of_measurement": "%"}
+                                },
+                            },
+                        },
+                    )
+                ),
+                self._req(CONF_OPEN_WHEN): _choice(OPEN_WHEN, "open_when"),
+                self._opt(CONF_CLOSE_SHADES): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="cover", multiple=True)
+                ),
+                self._req(CONF_CLOSE_WHEN): _choice(CLOSE_WHEN, "close_when"),
+                self._req(CONF_ASK_TIMEOUT): _box(1, 120, UnitOfTime.MINUTES),
+            },
+        )
+
+    async def async_step_alarm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        keys = [
+            CONF_DISARM_METHOD,
+            CONF_DISARM_MODE,
+            CONF_DISARM_SKIP_ENTITY,
+            CONF_ALARM_PANEL,
+            CONF_ALARM_CODE,
+            CONF_DISARM_SCRIPT,
+            CONF_BYPASS_RUN_MODE,
+            CONF_BYPASS_FAN,
+        ]
+        if user_input is not None:
+            return self._save(user_input, keys)
+        toggles = selector.EntitySelector(
+            selector.EntitySelectorConfig(domain=["input_boolean", "switch"], multiple=True)
+        )
+        return self._form(
+            "alarm",
+            {
+                self._req(CONF_DISARM_METHOD): _choice(DISARM_METHODS, "disarm_method"),
+                self._opt(CONF_DISARM_MODE): selector.TextSelector(),
+                self._opt(CONF_DISARM_SKIP_ENTITY): selector.EntitySelector(),
+                self._opt(CONF_ALARM_PANEL): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="alarm_control_panel")
+                ),
+                self._opt(CONF_ALARM_CODE): selector.TextSelector(
+                    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+                ),
+                self._opt(CONF_DISARM_SCRIPT): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="script")
+                ),
+                self._opt(CONF_BYPASS_RUN_MODE): toggles,
+                self._opt(CONF_BYPASS_FAN): toggles,
+            },
+        )
+
+    async def async_step_notifications(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        keys = [CONF_NOTIFY_TARGETS, CONF_NOTIFY_SAFETY, CONF_NOTIFY_BYPASS, CONF_NOTIFY_BLOCKED]
+        if user_input is not None:
+            return self._save(user_input, keys)
+        services = sorted(
+            f"notify.{name}" for name in self.hass.services.async_services_for_domain("notify")
+        )
+        return self._form(
+            "notifications",
+            {
+                self._opt(CONF_NOTIFY_TARGETS): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=services, multiple=True, custom_value=True
+                    )
+                ),
+                self._req(CONF_NOTIFY_SAFETY): selector.BooleanSelector(),
+                self._req(CONF_NOTIFY_BYPASS): selector.BooleanSelector(),
+                self._req(CONF_NOTIFY_BLOCKED): selector.BooleanSelector(),
+            },
+        )
+
+    async def async_step_actions(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        keys = [f"{ACTION_PREFIX}{t}" for t in EVENT_TYPES]
+        if user_input is not None:
+            return self._save(user_input, keys)
+        return self._form(
+            "actions", {self._opt(key): selector.ActionSelector() for key in keys}
         )
 
     async def async_step_import(
@@ -204,10 +507,44 @@ class AirscapeOptionsFlow(OptionsFlow):
         return found
 
 
-def _box(low: int, high: int, unit: str | None = None) -> selector.NumberSelector:
+def _box(
+    low: float, high: float, unit: str | None = None, step: float = 1
+) -> selector.NumberSelector:
     config = selector.NumberSelectorConfig(
-        min=low, max=high, step=1, mode=selector.NumberSelectorMode.BOX
+        min=low, max=high, step=step, mode=selector.NumberSelectorMode.BOX
     )
     if unit:
         config["unit_of_measurement"] = unit
     return selector.NumberSelector(config)
+
+
+def _choice(options: list[str], translation_key: str) -> selector.SelectSelector:
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=options,
+            mode=selector.SelectSelectorMode.DROPDOWN,
+            translation_key=translation_key,
+        )
+    )
+
+
+def _steps() -> selector.ObjectSelector:
+    """Program steps: a preset, and minutes after the previous step."""
+    return selector.ObjectSelector(
+        selector.ObjectSelectorConfig(
+            multiple=True,
+            label_field="speed",
+            fields={
+                "speed": {
+                    "required": True,
+                    "selector": {
+                        "select": {"options": PRESET_NAMES, "translation_key": "preset"}
+                    },
+                },
+                "after": {
+                    "required": True,
+                    "selector": {"number": {"min": 0, "max": 600, "unit_of_measurement": "min"}},
+                },
+            },
+        )
+    )

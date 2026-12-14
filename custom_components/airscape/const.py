@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 DOMAIN = "airscape"
 VERSION = "2026.12.14.1"
 
-# Options
+EVENT = "airscape_event"
+
+# --- Settings -------------------------------------------------------------------------------
 CONF_MINIMUM_SPEED = "minimum_speed"
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_MAX_SPEED = "max_speed"  # 0 = from the model
@@ -19,20 +23,164 @@ MAX_SCAN_INTERVAL = 3600
 # unavailable after this many failures in a row.
 FAILURES_BEFORE_UNAVAILABLE = 3
 
-# Run modes. The state is the label itself, so automations and templates that compared the
-# old input_select's state keep working unchanged.
+# --- Run modes ------------------------------------------------------------------------------
+# The state is the label itself, so automations and templates that compared the old
+# input_select's state keep working unchanged.
 RUN_MODE_OFF = "Off"
 RUN_MODE_MULTI = "Multi Speed"
 RUN_MODE_CONSTANT = "Constant"
 RUN_MODE_NO_FAN = "No Fan"
 RUN_MODES = [RUN_MODE_OFF, RUN_MODE_MULTI, RUN_MODE_CONSTANT, RUN_MODE_NO_FAN]
 
-# Speed presets: key -> default
+# Speed presets: key -> default. Program steps name them by their short name.
 SPEED_PRESETS: dict[str, int] = {
     "low_speed": 2,
     "medium_speed": 5,
     "high_speed": 8,
     "constant_speed": 5,
+}
+PRESET_NAMES = ["low", "medium", "high", "constant"]
+
+# --- Temperatures ---------------------------------------------------------------------------
+CONF_INDOOR_SENSORS = "indoor_sensors"
+CONF_INDOOR_RULE = "indoor_rule"
+CONF_OUTDOOR_SENSORS = "outdoor_sensors"
+CONF_OUTDOOR_RULE = "outdoor_rule"
+CONF_COOLING_MARGIN = "cooling_margin"
+CONF_COOLING_MAX_OUTDOOR = "cooling_max_outdoor"
+RULES = ["average", "highest", "lowest", "median", "first"]
+
+# --- Program --------------------------------------------------------------------------------
+CONF_PROGRAM_ENTITY = "program_entity"
+CONF_PROGRAM_STATE = "program_state"
+CONF_PROGRAM_DELAY = "program_delay"  # minutes
+CONF_PROGRAM_IF_ALREADY = "program_if_already"
+CONF_MULTI_STEPS = "multi_steps"
+CONF_CONSTANT_ONLY_IF_OFF = "constant_only_if_off"
+CONF_WAKE_TIME = "wake_time"
+CONF_WAKE_MULTI_STEPS = "wake_multi_steps"
+CONF_WAKE_CONSTANT = "wake_constant"
+CONF_MANUAL_START = "manual_start"
+MANUAL_START_OPTIONS = ["constant", "nothing"]
+
+# --- Safety ---------------------------------------------------------------------------------
+CONF_WINDOWS_LABEL = "windows_label"
+CONF_WINDOWS_ENTITIES = "windows_entities"
+CONF_WINDOWS_DELAY = "windows_delay"  # seconds
+CONF_TOO_WARM_MARGIN = "too_warm_margin"
+CONF_TOO_WARM_DELAY = "too_warm_delay"  # minutes
+CONF_TOO_WARM_RUN_MODE_OFF = "too_warm_run_mode_off"
+CONF_FAN_STOP_DELAY = "fan_stop_delay"  # seconds
+CONF_FAN_STOP_RUN_MODE_OFF = "fan_stop_run_mode_off"
+CONF_GUARD_WINDOWS = "guard_windows"
+CONF_GUARD_ALARM_ENTITY = "guard_alarm_entity"
+CONF_GUARD_ALARM_STATES = "guard_alarm_states"
+ALARM_STATES = [
+    "disarmed",
+    "armed_home",
+    "armed_away",
+    "armed_night",
+    "armed_vacation",
+    "armed_custom_bypass",
+]
+
+# --- Shades ---------------------------------------------------------------------------------
+CONF_OPEN_SHADES = "open_shades"  # [{entity, position}]
+CONF_OPEN_WHEN = "open_when"
+CONF_CLOSE_SHADES = "close_shades"  # [entity]
+CONF_CLOSE_WHEN = "close_when"
+CONF_ASK_TIMEOUT = "ask_timeout"  # minutes
+OPEN_WHEN = ["always", "after_sunset", "never"]
+CLOSE_WHEN = ["always", "ask", "never"]
+ASK_CLOSE_ACTION = "AIRSCAPE_CLOSE_SHADES"
+ASK_CLOSE_TAG = "airscape_close_shades"
+
+# --- Alarm ----------------------------------------------------------------------------------
+CONF_DISARM_METHOD = "disarm_method"
+CONF_DISARM_MODE = "disarm_mode"
+CONF_DISARM_SKIP_ENTITY = "disarm_skip_entity"
+CONF_ALARM_PANEL = "alarm_panel"
+CONF_ALARM_CODE = "alarm_code"
+CONF_DISARM_SCRIPT = "disarm_script"
+DISARM_METHODS = ["none", "house_modes", "alarm_panel", "script"]
+CONF_BYPASS_RUN_MODE = "bypass_run_mode"
+CONF_BYPASS_FAN = "bypass_fan"
+
+# --- Notifications --------------------------------------------------------------------------
+CONF_NOTIFY_TARGETS = "notify_targets"
+CONF_NOTIFY_SAFETY = "notify_safety"
+CONF_NOTIFY_BYPASS = "notify_bypass"
+CONF_NOTIFY_BLOCKED = "notify_blocked"
+
+# --- Action lists ---------------------------------------------------------------------------
+EVENT_TYPES = [
+    "run_mode_on",
+    "run_mode_off",
+    "fan_started",
+    "fan_stopped",
+    "safety_stop",
+    "cooling_available",
+    "start_blocked",
+]
+ACTION_PREFIX = "actions_"
+
+# --- Defaults -------------------------------------------------------------------------------
+DEFAULTS: dict[str, Any] = {
+    CONF_MINIMUM_SPEED: DEFAULT_MINIMUM_SPEED,
+    CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL,
+    CONF_MAX_SPEED: 0,
+    CONF_INDOOR_SENSORS: [],
+    CONF_INDOOR_RULE: "average",
+    CONF_OUTDOOR_SENSORS: [],
+    CONF_OUTDOOR_RULE: "average",
+    CONF_COOLING_MARGIN: 2.0,
+    CONF_COOLING_MAX_OUTDOOR: None,
+    CONF_PROGRAM_ENTITY: None,
+    CONF_PROGRAM_STATE: "",
+    CONF_PROGRAM_DELAY: 30,
+    CONF_PROGRAM_IF_ALREADY: False,
+    CONF_MULTI_STEPS: [
+        {"speed": "low", "after": 0},
+        {"speed": "medium", "after": 15},
+        {"speed": "high", "after": 30},
+    ],
+    CONF_CONSTANT_ONLY_IF_OFF: True,
+    CONF_WAKE_TIME: None,
+    CONF_WAKE_MULTI_STEPS: [
+        {"speed": "medium", "after": 0},
+        {"speed": "low", "after": 30},
+    ],
+    CONF_WAKE_CONSTANT: "low",
+    CONF_MANUAL_START: "constant",
+    CONF_WINDOWS_LABEL: None,
+    CONF_WINDOWS_ENTITIES: [],
+    CONF_WINDOWS_DELAY: 3,
+    CONF_TOO_WARM_MARGIN: 0.0,
+    CONF_TOO_WARM_DELAY: 5,
+    CONF_TOO_WARM_RUN_MODE_OFF: True,
+    CONF_FAN_STOP_DELAY: 30,
+    CONF_FAN_STOP_RUN_MODE_OFF: True,
+    CONF_GUARD_WINDOWS: True,
+    CONF_GUARD_ALARM_ENTITY: None,
+    CONF_GUARD_ALARM_STATES: ["disarmed"],
+    CONF_OPEN_SHADES: [],
+    CONF_OPEN_WHEN: "always",
+    CONF_CLOSE_SHADES: [],
+    CONF_CLOSE_WHEN: "ask",
+    CONF_ASK_TIMEOUT: 5,
+    CONF_DISARM_METHOD: "none",
+    CONF_DISARM_MODE: "Disarmed",
+    CONF_DISARM_SKIP_ENTITY: None,
+    CONF_ALARM_PANEL: None,
+    CONF_ALARM_CODE: "",
+    CONF_DISARM_SCRIPT: None,
+    CONF_BYPASS_RUN_MODE: [],
+    CONF_BYPASS_FAN: [],
+    CONF_NOTIFY_TARGETS: [],
+    CONF_NOTIFY_SAFETY: True,
+    CONF_NOTIFY_BYPASS: True,
+    CONF_NOTIFY_BLOCKED: True,
+    **{f"{ACTION_PREFIX}{t}": [] for t in EVENT_TYPES},
 }
 
 # Services

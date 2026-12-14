@@ -94,17 +94,18 @@ class AirscapeFan(AirscapeEntity, FanEntity):
     ) -> None:
         """Turn on: to the speed asked for, else to the minimum speed."""
         speed = self._speed_for(percentage) if percentage else self._minimum
-        await self.coordinator.async_run(lambda: self._client.async_set_speed(speed))
+        await self.engine.async_set_speed(speed, "Fan turned on in Home Assistant")
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self.coordinator.async_run(self._client.async_turn_off)
+        await self.engine.async_turn_off("Turned off in Home Assistant")
 
     async def async_set_percentage(self, percentage: int) -> None:
         if not percentage:
             await self.async_turn_off()
             return
-        speed = self._speed_for(percentage)
-        await self.coordinator.async_run(lambda: self._client.async_set_speed(speed))
+        await self.engine.async_set_speed(
+            self._speed_for(percentage), "Fan speed set in Home Assistant"
+        )
 
     async def async_speed_up(self) -> None:
         """One step faster; starts the fan at the minimum speed when it is off."""
@@ -120,5 +121,4 @@ class AirscapeFan(AirscapeEntity, FanEntity):
 
     async def async_turn_on_to_minimum(self) -> None:
         """Turn on (or change) to the minimum speed."""
-        speed = self._minimum
-        await self.coordinator.async_run(lambda: self._client.async_set_speed(speed))
+        await self.engine.async_set_speed(self._minimum, "Fan turned on in Home Assistant")

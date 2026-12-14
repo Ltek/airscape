@@ -5,21 +5,68 @@
 First Ltek build, from quielb/hass-airscape 1.0.2. Same domain and unique IDs: it replaces that
 integration in place.
 
+**The fan**
 - **Fan speed** number entity (`<mac>_fanspd`): brings back `number.airscape_3400_whf_fan_speed`.
-- **Run mode** select (Off / Multi Speed / Constant / No Fan) and **Low / Medium / High / Constant speed**
-  presets, kept across restarts and usable while the fan is offline. They replace input_select /
-  input_number helpers; **Configure → Copy values from other entities** copies the helpers' values over.
-- New sensors: **Timer ends**, **Energy** (kWh). New off-by-default diagnostics: **Interlock 1 / 2**,
-  **Setpoint**.
-- Talks to the fan directly (no `airscape` library): one queue for every request, so polls no longer
-  overlap commands; each speed step is checked; starting waits for the doors (up to 90 s); a stuck fan
-  gives an error instead of stopping silently; the state updates right after a command.
-- One missed poll no longer makes the entities unavailable (three in a row do).
-- Turning the fan on without a speed uses the minimum speed (was always speed 1). `speed_up` from off
-  starts at the minimum speed.
-- **Add time** gives an error when the fan is off (it did nothing).
-- The same fan can't be added twice; older entries get the fan's MAC as their ID. **Reconfigure** changes
-  the fan's address.
+- Talks to the fan directly, without the `airscape` library.
+  - One queue for every request, so polls no longer overlap commands.
+  - Each speed step is checked. A stuck fan gives an error instead of stopping silently.
+  - Starting waits for the doors (up to 90 s).
+  - The state updates right after a command.
+- One missed poll no longer makes the entities unavailable; three in a row do.
+- Turning the fan on without a speed uses the minimum speed; it was always speed 1. `speed_up` from
+  off starts at the minimum speed.
+- **Add time** gives an error when the fan is off; it used to do nothing.
+- New sensors: **Timer ends** and **Energy** (kWh). New diagnostics, off by default: **Interlock 1 / 2**
+  and **Setpoint**.
+- CFM now has its unit (ft³/min). HA may ask once to update the statistics unit.
+
+**Run modes and programs**
+- **Run mode** select (Off / Multi Speed / Constant / No Fan) and **Low / Medium / High / Constant
+  speed** presets. They're kept across restarts and usable while the fan is offline. They replace
+  input_select / input_number helpers: **Configure → Copy values from other entities** copies the
+  helpers' values over.
+- **Programs**:
+  - A sleep program starts from any entity and state after a delay. Its Multi Speed steps are
+    configurable, and so is the Constant speed.
+  - A wake time winds down a running fan; it never starts one that is off.
+  - Any run-mode change, safety stop or fan stop cancels a program, and a program never restarts the
+    fan after one.
+- Starting the fan while the run mode is Off can set it to Constant.
+- **Program** sensor.
+
+**Safety**
+- **Window stop**: every window closed for N seconds. Windows come from a label and/or a list of
+  sensors, and unavailable ones are skipped.
+- **Too-warm stop**: outdoor above indoor plus a margin, held for N minutes. It can also set the run
+  mode Off.
+- A switch to turn each stop off.
+- **Start checks**: a start from Home Assistant is refused when every window is closed. It can also be
+  refused unless an alarm panel is in an allowed state. A start at the wall with the windows closed is
+  stopped.
+- After the fan has been off for N seconds, the run mode can go Off.
+- **Last stop** sensor with the reason: at the fan, in Home Assistant, timer, windows closed, too warm.
+
+**House**
+- **Temperatures**: indoor and outdoor groups of any number of sensors, combined by average, highest,
+  lowest, median or first available. °C and °F are converted. There's a **Cooling available** binary
+  sensor, and **Windows open**.
+- **Shades**:
+  - A list to open, each with its position, when the run mode is turned on: always, only after sunset,
+    or never.
+  - A list to close after the fan stops: close them, ask first through a notification with a button,
+    or leave them.
+  - **Open shades** / **Close shades** buttons.
+- **Alarm**: when the run mode is turned on, disarm through House Modes (skipped if already in that
+  mode), an alarm panel with a code, or a script. Bypass switches are kept on while the run mode
+  isn't Off (or the fan runs), and turned back on if something turns them off.
+- **Notifications** for safety stops, bypass, and refused starts.
+- **Extra actions** for each event, and an `airscape_event` event for each: run mode on/off, fan
+  started/stopped, safety stop, cooling available, start refused.
+- **Activity** sensor: the integration's own log.
+
+**Setup**
+- The same fan can't be added twice. Older entries get the fan's MAC as their ID. **Reconfigure**
+  changes the fan's address.
 - Removed a wrong device connection the original set (the config entry ID).
-- Diagnostics download, with addresses removed.
-- CFM now has its unit (ft³/min): HA may ask once to update the statistics unit.
+- Diagnostics download, with addresses and the alarm code removed.
+- Brand icons.

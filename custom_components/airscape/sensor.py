@@ -27,7 +27,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import AirscapeConfigEntry
-from .entity import AirscapeEntity
+from .entity import AirscapeEngineEntity, AirscapeEntity
 
 PARALLEL_UPDATES = 0
 
@@ -102,6 +102,24 @@ ENERGY = SensorEntityDescription(
     suggested_display_precision=2,
 )
 
+INDOOR = SensorEntityDescription(
+    key="indoor_temperature",
+    translation_key="indoor_temperature",
+    device_class=SensorDeviceClass.TEMPERATURE,
+    state_class=SensorStateClass.MEASUREMENT,
+)
+OUTDOOR = SensorEntityDescription(
+    key="outdoor_temperature",
+    translation_key="outdoor_temperature",
+    device_class=SensorDeviceClass.TEMPERATURE,
+    state_class=SensorStateClass.MEASUREMENT,
+)
+LAST_STOP = SensorEntityDescription(key="last_stop", translation_key="last_stop")
+PROGRAM = SensorEntityDescription(key="program", translation_key="program")
+ACTIVITY = SensorEntityDescription(
+    key="activity", translation_key="activity", entity_category=EntityCategory.DIAGNOSTIC
+)
+
 # A power reading older than this is not stretched across the gap (HA restart, fan offline).
 MAX_ENERGY_GAP = timedelta(minutes=5)
 
@@ -117,6 +135,11 @@ async def async_setup_entry(
     entities += [
         AirscapeTimerEnds(coordinator, TIMER_ENDS),
         AirscapeEnergy(coordinator, ENERGY),
+        AirscapeHouseTemperature(coordinator, INDOOR),
+        AirscapeHouseTemperature(coordinator, OUTDOOR),
+        AirscapeLastStop(coordinator, LAST_STOP),
+        AirscapeProgram(coordinator, PROGRAM),
+        AirscapeActivity(coordinator, ACTIVITY),
     ]
     async_add_entities(entities)
 
@@ -188,3 +211,64 @@ class AirscapeEnergy(AirscapeEntity, RestoreSensor):
     @property
     def native_value(self) -> float:
         return round(self._total, 4)
+
+
+class AirscapeHouseTemperature(AirscapeEngineEntity, SensorEntity):
+    """Indoor / outdoor temperature, combined from the sensors chosen in the options."""
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        return self.hass.config.units.temperature_unit
+
+    @property
+    def native_value(self) -> float | None:
+        if self.entity_description.key == "indoor_temperature":
+            return self.engine.indoor
+        return self.engine.outdoor
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        indoor = self.entity_description.key == "indoor_temperature"
+        rule = self.engine.opt("indoor_rule" if indoor else "outdoor_rule")
+        used = self.engine.indoor_used if indoor else self.engine.outdoor_used
+        return {"rule": rule, "sensors": used}
+
+
+class AirscapeLastStop(AirscapeEngineEntity, SensorEntity):
+    """Why the fan last stopped."""
+
+    _attr_icon = "mdi:fan-alert"
+
+    @property
+    def native_value(self) -> str | None:
+        stop = self.engine.last_stop
+        return stop["reason"] if stop else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        stop = self.engine.last_stop or {}
+        return {"time": stop.get("time"), "blocked": self.engine.blocked_reason}
+
+
+class AirscapeProgram(AirscapeEngineEntity, SensorEntity):
+    """The program running now, e.g. "Sleep: medium at 23:45"."""
+
+    _attr_icon = "mdi:timeline-clock-outline"
+
+    @property
+    def native_value(self) -> str:
+        return self.engine.program_text()
+
+
+class AirscapeActivity(AirscapeEngineEntity, SensorEntity):
+    """The integration's own log: the newest line, with recent lines as an attribute."""
+
+    _attr_icon = "mdi:text-box-outline"
+
+    @property
+    def native_value(self) -> str | None:
+        return self.engine.log[0]["text"][:255] if self.engine.log else None
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {"log": list(self.engine.log)[:20]}

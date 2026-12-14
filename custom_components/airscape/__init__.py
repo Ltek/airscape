@@ -19,6 +19,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import AirscapeCoordinator
+from .engine import AirscapeEngine
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,6 +30,7 @@ PLATFORMS: list[Platform] = [
     Platform.NUMBER,
     Platform.SELECT,
     Platform.SENSOR,
+    Platform.SWITCH,
 ]
 
 type AirscapeConfigEntry = ConfigEntry[AirscapeCoordinator]
@@ -60,11 +62,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) -> 
         int(entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
     )
     await coordinator.async_config_entry_first_refresh()
+    coordinator.engine = AirscapeEngine(hass, coordinator)
     entry.runtime_data = coordinator
 
     _fix_device_connections(hass, entry, mac)
 
+    # Entities restore the run mode, presets and switches into the engine as they are added,
+    # so the engine starts after them.
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await coordinator.engine.async_start()
+    entry.async_on_unload(coordinator.engine.async_stop)
     entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
 

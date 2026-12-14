@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from . import AirscapeConfigEntry
 from .const import VERSION
 
-TO_REDACT = {CONF_HOST, "macaddr", "ipaddr", "dns", "unique_id"}
+TO_REDACT = {CONF_HOST, "macaddr", "ipaddr", "dns", "unique_id", "alarm_code"}
 
 
 async def async_get_config_entry_diagnostics(
@@ -28,4 +28,5 @@ async def async_get_config_entry_diagnostics(
         "max_speed": coordinator.client.max_speed,
         "last_update_success": coordinator.last_update_success,
         "status": async_redact_data(dict(coordinator.data or {}), TO_REDACT),
+        "engine": coordinator.engine.snapshot() if coordinator.engine else None,
     }

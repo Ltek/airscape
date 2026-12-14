@@ -33,7 +33,14 @@
       "init": {
         "title": "Airscape",
         "menu_options": {
-          "settings": "Settings",
+          "settings": "Fan settings",
+          "temperatures": "Temperatures",
+          "program": "Programs (Multi Speed, Constant, Wake)",
+          "safety": "Safety stops and start checks",
+          "shades": "Shades",
+          "alarm": "Alarm and bypass",
+          "notifications": "Notifications",
+          "actions": "Extra actions",
           "import": "Copy values from other entities"
         }
       },
@@ -59,6 +66,123 @@
           "medium_speed": "Medium speed from",
           "high_speed": "High speed from",
           "constant_speed": "Constant speed from"
+        }
+      },
+      "temperatures": {
+        "title": "Temperatures",
+        "description": "Indoor and outdoor temperatures used by Cooling available and the too-warm stop. Pick any number of sensors for each and how to combine them; sensors that are unavailable are skipped.",
+        "data": {
+          "indoor_sensors": "Indoor sensors",
+          "indoor_rule": "Indoor: combine by",
+          "outdoor_sensors": "Outdoor sensors",
+          "outdoor_rule": "Outdoor: combine by",
+          "cooling_margin": "Cooling available: outside cooler by at least",
+          "cooling_max_outdoor": "Cooling available: outside at or below"
+        },
+        "data_description": {
+          "cooling_margin": "Cooling available turns on when the outdoor temperature is this much below the indoor one (ignored with no indoor sensors).",
+          "cooling_max_outdoor": "Optional. Also require the outdoor temperature to be at or below this."
+        }
+      },
+      "program": {
+        "title": "Programs",
+        "description": "What the run modes do. The sleep program starts when the entity below has the given state for the delay, while the run mode is Multi Speed or Constant. Steps use the speed presets; each step's minutes are counted from the step before. Any run-mode change, safety stop or fan stop cancels a program, and a program never restarts the fan after a safety stop.",
+        "data": {
+          "program_entity": "Start when this entity…",
+          "program_state": "…has this state",
+          "program_delay": "…for",
+          "program_if_already": "Also start when the run mode is turned on while that state already holds",
+          "multi_steps": "Multi Speed steps",
+          "constant_only_if_off": "Constant: only set the speed if the fan is off",
+          "wake_time": "Wake time",
+          "wake_multi_steps": "Wake steps (Multi Speed)",
+          "wake_constant": "Wake speed (Constant)",
+          "manual_start": "When the fan is started while the run mode is Off"
+        },
+        "data_description": {
+          "program_entity": "E.g. your house mode, state Sleep.",
+          "wake_time": "Optional. At this time a running fan winds down. Wake never starts a fan that is off.",
+          "manual_start": "Set the run mode to Constant (then the run-mode-on actions run), or do nothing."
+        }
+      },
+      "safety": {
+        "title": "Safety stops and start checks",
+        "description": "The fan pulls air in through open windows. These stop it, or refuse to start it, when that isn't safe. Each stop also has an on/off switch entity.",
+        "data": {
+          "windows_label": "Windows (label)",
+          "windows_entities": "Windows (entities)",
+          "windows_delay": "Stop when every window has been closed for",
+          "too_warm_margin": "Too warm: outside warmer than inside by more than",
+          "too_warm_delay": "Too warm: for",
+          "too_warm_run_mode_off": "Too warm: also set the run mode to Off",
+          "fan_stop_delay": "When the fan has been off for",
+          "fan_stop_run_mode_off": "…set the run mode to Off",
+          "guard_windows": "Refuse to start the fan when every window is closed",
+          "guard_alarm_entity": "Refuse to start unless this alarm panel…",
+          "guard_alarm_states": "…is in one of these states"
+        },
+        "data_description": {
+          "windows_label": "Window sensors with this label (binary sensors and covers). Unavailable sensors are skipped.",
+          "too_warm_margin": "Uses the combined temperatures. Acts when it becomes too warm while the fan runs.",
+          "guard_windows": "Applies to starts from Home Assistant (the fan, the speed number, programs). A start at the wall control is stopped by the window stop instead."
+        }
+      },
+      "shades": {
+        "title": "Shades",
+        "description": "Shades to open for airflow when the run mode is turned on, and shades to close after the fan stops. The Open shades and Close shades buttons use the same lists.",
+        "data": {
+          "open_shades": "Shades to open (and position)",
+          "open_when": "Open them when the run mode is turned on",
+          "close_shades": "Shades to close",
+          "close_when": "After the fan stops",
+          "ask_timeout": "Wait for an answer for"
+        },
+        "data_description": {
+          "close_when": "Ask sends a notification with a Close shades button to the notification targets."
+        }
+      },
+      "alarm": {
+        "title": "Alarm and bypass",
+        "description": "What happens to the alarm when the run mode is turned on, and which bypass switches are kept on.",
+        "data": {
+          "disarm_method": "When the run mode is turned on, disarm with",
+          "disarm_mode": "House mode to set",
+          "disarm_skip_entity": "Skip if this entity already has that state",
+          "alarm_panel": "Alarm panel",
+          "alarm_code": "Alarm code",
+          "disarm_script": "Script",
+          "bypass_run_mode": "Keep on while the run mode isn't Off",
+          "bypass_fan": "Keep on while the run mode isn't Off or the fan runs"
+        },
+        "data_description": {
+          "disarm_mode": "For House Modes: calls house_modes.set_house_mode.",
+          "alarm_code": "For an alarm panel; stored in Home Assistant's config entry.",
+          "bypass_run_mode": "Turned on, and turned back on if something turns them off. The integration never turns them off."
+        }
+      },
+      "notifications": {
+        "title": "Notifications",
+        "data": {
+          "notify_targets": "Send notifications to",
+          "notify_safety": "Notify on a safety stop",
+          "notify_bypass": "Notify when a bypass switch is turned on or restored",
+          "notify_blocked": "Notify when a start is refused"
+        },
+        "data_description": {
+          "notify_targets": "Notify actions, e.g. notify.parent_phones. Used for these messages and the close-shades question."
+        }
+      },
+      "actions": {
+        "title": "Extra actions",
+        "description": "Optional actions for anything the settings don't cover. Each runs after the integration's own steps. Variables: type, run_mode, previous, reason, speed, indoor, outdoor. Every event is also fired as airscape_event for your own automations.",
+        "data": {
+          "actions_run_mode_on": "Run mode turned on",
+          "actions_run_mode_off": "Run mode turned off",
+          "actions_fan_started": "Fan started",
+          "actions_fan_stopped": "Fan stopped (after the delay)",
+          "actions_safety_stop": "Safety stop",
+          "actions_cooling_available": "Cooling available",
+          "actions_start_blocked": "Start refused"
         }
       }
     },
@@ -122,6 +246,21 @@
       },
       "setpoint": {
         "name": "Setpoint"
+      },
+      "indoor_temperature": {
+        "name": "Indoor temperature"
+      },
+      "outdoor_temperature": {
+        "name": "Outdoor temperature"
+      },
+      "last_stop": {
+        "name": "Last stop"
+      },
+      "program": {
+        "name": "Program"
+      },
+      "activity": {
+        "name": "Activity"
       }
     },
     "binary_sensor": {
@@ -133,11 +272,31 @@
       },
       "interlock_2": {
         "name": "Interlock 2"
+      },
+      "cooling_available": {
+        "name": "Cooling available"
+      },
+      "windows_open": {
+        "name": "Windows open"
       }
     },
     "button": {
       "add_time": {
         "name": "Add time"
+      },
+      "open_shades": {
+        "name": "Open shades"
+      },
+      "close_shades": {
+        "name": "Close shades"
+      }
+    },
+    "switch": {
+      "safety_windows": {
+        "name": "Stop when windows close"
+      },
+      "safety_too_warm": {
+        "name": "Stop when too warm"
       }
     }
   },
@@ -153,6 +312,63 @@
     "turn_on_to_minimum": {
       "name": "Turn on to minimum speed",
       "description": "Turns the fan on (or changes it) to the minimum speed set in the integration's settings."
+    }
+  },
+  "selector": {
+    "rule": {
+      "options": {
+        "average": "Average",
+        "highest": "Highest",
+        "lowest": "Lowest",
+        "median": "Median",
+        "first": "First available"
+      }
+    },
+    "preset": {
+      "options": {
+        "low": "Low speed",
+        "medium": "Medium speed",
+        "high": "High speed",
+        "constant": "Constant speed"
+      }
+    },
+    "manual_start": {
+      "options": {
+        "constant": "Set the run mode to Constant",
+        "nothing": "Nothing"
+      }
+    },
+    "open_when": {
+      "options": {
+        "always": "Always",
+        "after_sunset": "Only after sunset",
+        "never": "Never"
+      }
+    },
+    "close_when": {
+      "options": {
+        "always": "Close them",
+        "ask": "Ask first",
+        "never": "Leave them"
+      }
+    },
+    "disarm_method": {
+      "options": {
+        "none": "Nothing",
+        "house_modes": "House Modes",
+        "alarm_panel": "Alarm panel",
+        "script": "A script"
+      }
+    },
+    "alarm_state": {
+      "options": {
+        "disarmed": "Disarmed",
+        "armed_home": "Armed home",
+        "armed_away": "Armed away",
+        "armed_night": "Armed night",
+        "armed_vacation": "Armed vacation",
+        "armed_custom_bypass": "Armed custom bypass"
+      }
     }
   }
 }

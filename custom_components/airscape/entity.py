@@ -41,3 +41,23 @@ class AirscapeEntity(CoordinatorEntity[AirscapeCoordinator]):
     def data(self) -> dict:
         """Latest fan status."""
         return self.coordinator.data
+
+    @property
+    def engine(self):
+        """The run-mode engine."""
+        return self.coordinator.engine
+
+
+class AirscapeEngineEntity(AirscapeEntity):
+    """An entity that shows the engine's state (run mode, presets, house values).
+
+    It stays available while the fan can't be reached.
+    """
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self.engine.add_listener(self.async_write_ha_state))

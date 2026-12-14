@@ -173,3 +173,29 @@ async def test_old_entries_get_a_unique_id_and_lose_the_bad_connection(hass, fan
     assert len(devices) == 1
     assert devices[0].identifiers == {(DOMAIN, MAC)}
     assert devices[0].connections == set()
+
+
+async def test_safety_switch_is_restored(hass, entry, fan_http) -> None:
+    mock_restore_cache_with_extra_data(
+        hass, [(State("switch.airscape_3400_whf_stop_when_too_warm", "off"), {})]
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.airscape_3400_whf_stop_when_too_warm").state == "off"
+    assert hass.states.get("switch.airscape_3400_whf_stop_when_windows_close").state == "on"
+
+
+async def test_diagnostics_hide_the_alarm_code(hass, fan_http) -> None:
+    from custom_components.airscape.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    entry = MockConfigEntry(domain=DOMAIN, data={"host": "192.0.2.10"},
+                            options={"alarm_code": "1234"}, unique_id=MAC)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert "1234" not in str(diag)
+    assert diag["engine"]["run_mode"] == "Off"

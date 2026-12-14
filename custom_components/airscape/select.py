@@ -8,8 +8,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import AirscapeConfigEntry
-from .const import RUN_MODE_OFF, RUN_MODES
-from .entity import AirscapeEntity
+from .const import RUN_MODES
+from .entity import AirscapeEngineEntity
 
 PARALLEL_UPDATES = 0
 
@@ -29,26 +29,23 @@ async def async_setup_entry(
     async_add_entities([AirscapeRunMode(entry.runtime_data, RUN_MODE)])
 
 
-class AirscapeRunMode(AirscapeEntity, SelectEntity, RestoreEntity):
+class AirscapeRunMode(AirscapeEngineEntity, SelectEntity, RestoreEntity):
     """Off / Multi Speed / Constant / No Fan. Kept across restarts.
 
     The state is the label itself ("Multi Speed"), as the input_select it replaces had.
     """
 
     _attr_icon = "mdi:fan-auto"
-    _attr_current_option = RUN_MODE_OFF
 
     async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
         last = await self.async_get_last_state()
-        if last is not None and last.state in RUN_MODES:
-            self._attr_current_option = last.state
+        if last is not None:
+            self.engine.restore_run_mode(last.state)
+        await super().async_added_to_hass()
 
     @property
-    def available(self) -> bool:
-        # A setting: usable even while the fan can't be reached.
-        return True
+    def current_option(self) -> str:
+        return self.engine.run_mode
 
     async def async_select_option(self, option: str) -> None:
-        self._attr_current_option = option
-        self.async_write_ha_state()
+        await self.engine.async_set_run_mode(option, "Set in Home Assistant")

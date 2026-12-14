@@ -99,3 +99,51 @@ async def test_import_refuses_a_state_that_is_not_a_run_mode(hass, setup) -> Non
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"run_mode": "not_a_run_mode"}
+
+
+async def _page(hass, entry, step: str, data: dict):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": step}
+    )
+    assert result["type"] is FlowResultType.FORM, result
+    return await hass.config_entries.options.async_configure(result["flow_id"], data)
+
+
+async def test_every_options_page_saves(hass, setup) -> None:
+    hass.states.async_set("sensor.t1", "70", {"unit_of_measurement": "°F",
+                                               "device_class": "temperature"})
+    pages = {
+        "temperatures": {"indoor_sensors": ["sensor.t1"], "indoor_rule": "highest",
+                         "outdoor_rule": "average", "cooling_margin": 2},
+        "program": {"program_entity": "input_select.house_mode", "program_state": "Sleep",
+                    "program_delay": 30, "program_if_already": False,
+                    "multi_steps": [{"speed": "low", "after": 0}, {"speed": "high", "after": 20}],
+                    "constant_only_if_off": True, "wake_time": "05:00:00",
+                    "wake_constant": "low", "manual_start": "constant"},
+        "safety": {"windows_entities": ["binary_sensor.w"], "windows_delay": 3,
+                   "too_warm_margin": 0, "too_warm_delay": 5, "too_warm_run_mode_off": True,
+                   "fan_stop_delay": 30, "fan_stop_run_mode_off": True, "guard_windows": True,
+                   "guard_alarm_states": ["disarmed"]},
+        "shades": {"open_shades": [{"entity": "cover.k", "position": 50}],
+                   "open_when": "always", "close_shades": ["cover.k"], "close_when": "ask",
+                   "ask_timeout": 5},
+        "alarm": {"disarm_method": "house_modes", "disarm_mode": "Disarmed",
+                  "bypass_run_mode": ["input_boolean.b"]},
+        "notifications": {"notify_targets": ["notify.phones"], "notify_safety": True,
+                          "notify_bypass": True, "notify_blocked": True},
+        "actions": {"actions_fan_started": [{"action": "light.turn_on"}]},
+    }
+    for step, data in pages.items():
+        result = await _page(hass, setup, step, data)
+        assert result["type"] is FlowResultType.CREATE_ENTRY, (step, result)
+        await hass.async_block_till_done()
+    options = setup.options
+    assert options["indoor_rule"] == "highest"
+    assert options["multi_steps"][1] == {"speed": "high", "after": 20}
+    assert options["open_shades"] == [{"entity": "cover.k", "position": 50}]
+    assert options["notify_targets"] == ["notify.phones"]
+    # A field left empty on a page is cleared.
+    result = await _page(hass, setup, "alarm", {"disarm_method": "none"})
+    assert setup.options["bypass_run_mode"] == []
+    assert setup.options["disarm_mode"] == ""

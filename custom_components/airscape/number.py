@@ -14,7 +14,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import AirscapeConfigEntry
 from .const import SPEED_PRESETS
-from .entity import AirscapeEntity
+from .entity import AirscapeEngineEntity, AirscapeEntity
 
 PARALLEL_UPDATES = 0
 
@@ -68,33 +68,29 @@ class AirscapeFanSpeed(AirscapeEntity, NumberEntity):
         return self.data.get("fanspd")
 
     async def async_set_native_value(self, value: float) -> None:
-        speed = int(round(value))
-        client = self.coordinator.client
-        await self.coordinator.async_run(lambda: client.async_set_speed(speed))
+        await self.engine.async_set_speed(int(round(value)), "Fan speed set in Home Assistant")
 
 
-class AirscapeSpeedPreset(AirscapeEntity, RestoreNumber):
+class AirscapeSpeedPreset(AirscapeEngineEntity, RestoreNumber):
     """A speed the run modes use (low / medium / high / constant). Kept across restarts."""
 
     def __init__(self, coordinator, description, default: int) -> None:
         super().__init__(coordinator, description)
-        self._attr_native_value = float(default)
+        self._default = default
 
     @property
     def native_max_value(self) -> float:
         return self.coordinator.client.max_speed
 
     async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
         last = await self.async_get_last_number_data()
         if last is not None and last.native_value is not None:
-            self._attr_native_value = last.native_value
+            self.engine.restore_preset(self.entity_description.key, float(last.native_value))
+        await super().async_added_to_hass()
 
     @property
-    def available(self) -> bool:
-        # A setting: usable even while the fan can't be reached.
-        return True
+    def native_value(self) -> float:
+        return self.engine.presets.get(self.entity_description.key, float(self._default))
 
     async def async_set_native_value(self, value: float) -> None:
-        self._attr_native_value = float(int(round(value)))
-        self.async_write_ha_state()
+        self.engine.set_preset(self.entity_description.key, float(int(round(value))))

@@ -38,6 +38,7 @@ class AirscapeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             update_interval=timedelta(seconds=scan_interval),
         )
         self.client = client
+        self.engine = None  # AirscapeEngine, set in async_setup_entry
         self._failures = 0
 
     async def _async_update_data(self) -> dict[str, Any]:
