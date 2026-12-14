@@ -1,0 +1,153 @@
+"""Tests for the admin page's websocket commands."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+from .fakefan import FakeFan
+
+RUN_MODE = "select.airscape_3400_whf_run_mode"
+HOUSE = "input_select.house_mode"
+
+
+async def _ws(hass_ws_client, hass, msg: dict) -> dict:
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(msg)
+    return await client.receive_json()
+
+
+async def test_state_has_everything_the_page_shows(hass, setup, hass_ws_client) -> None:
+    res = await _ws(hass_ws_client, hass, {"type": "airscape/admin/state"})
+    assert res["success"], res
+    st = res["result"]
+    assert st["entry_id"] == setup.entry_id
+    assert st["fan"]["model"] == "3400 WHF"
+    assert st["options"]["too_warm_delay"] == 5
+    assert st["options"]["alarm_code"] == ""
+    assert st["engine"]["run_mode"] == "Off"
+    assert st["entities"]["run_mode"] == RUN_MODE
+    assert "average" in st["choices"]["rules"]
+
+
+async def test_save_applies_without_a_reload(hass, setup, hass_ws_client) -> None:
+    coordinator = setup.runtime_data
+    res = await _ws(hass_ws_client, hass, {
+        "type": "airscape/admin/save", "entry_id": setup.entry_id,
+        "options": {
+            "too_warm_delay": "7",
+            "open_shades": [{"entity": "cover.k", "position": 40}, {"entity": "", "position": 10}],
+            "close_shades": [{"entity": "cover.k"}],
+            "wake_time": "05:15",
+            "actions_fan_started": "- action: light.turn_on\n  target:\n    entity_id: light.x\n",
+            "text_safety": "",
+            "alarm_code": "4321",
+        },
+    })
+    assert res["result"] == {"saved": True, "errors": {}}, res
+    await hass.async_block_till_done()
+    assert setup.runtime_data is coordinator  # applied in place, not reloaded
+    o = setup.options
+    assert o["too_warm_delay"] == 7
+    assert o["open_shades"] == [{"entity": "cover.k", "position": 40}]
+    assert o["close_shades"] == [{"entity": "cover.k", "position": 0}]
+    assert o["wake_time"] == "05:15:00"
+    assert o["actions_fan_started"][0]["action"] == "light.turn_on"
+    assert o["text_safety"] == "Reason: {reason}"  # emptied: back to the default
+    assert o["alarm_code"] == "4321"
+    # The page never gets the code back, and sending the placeholder keeps it.
+    st = (await _ws(hass_ws_client, hass, {"type": "airscape/admin/state"}))["result"]
+    assert st["options"]["alarm_code"] == "__keep__"
+    assert "4321" not in str(st)
+    await _ws(hass_ws_client, hass, {"type": "airscape/admin/save", "entry_id": setup.entry_id,
+                                     "options": {"alarm_code": "__keep__", "too_warm_delay": 8}})
+    assert setup.options["alarm_code"] == "4321"
+
+
+async def test_save_refuses_bad_values_and_saves_nothing(hass, setup, hass_ws_client) -> None:
+    res = await _ws(hass_ws_client, hass, {
+        "type": "airscape/admin/save", "entry_id": setup.entry_id,
+        "options": {"too_warm_delay": 999, "windows_delay": 4, "indoor_sensors": ["light.x"],
+                    "actions_safety_stop": "- action: [", "multi_steps": [{"speed": "fast", "after": 1}]},
+    })
+    errors = res["result"]["errors"]
+    assert res["result"]["saved"] is False
+    assert set(errors) == {"too_warm_delay", "indoor_sensors", "actions_safety_stop", "multi_steps"}
+    assert setup.options.get("windows_delay") is None
+
+
+async def test_connection_settings_reload_the_fan(hass, setup, hass_ws_client) -> None:
+    coordinator = setup.runtime_data
+    await _ws(hass_ws_client, hass, {"type": "airscape/admin/save", "entry_id": setup.entry_id,
+                                     "options": {"scan_interval": 30}})
+    await hass.async_block_till_done()
+    assert setup.runtime_data is not coordinator
+    assert setup.runtime_data.update_interval == timedelta(seconds=30)
+
+
+async def test_a_running_program_survives_a_settings_change(hass, entry, fan_http: FakeFan,
+                                                           freezer, hass_ws_client) -> None:
+    hass.states.async_set(HOUSE, "Home")
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    entry = MockConfigEntry(domain="airscape", data=entry.data, unique_id=entry.unique_id,
+                            options={"program_entity": HOUSE, "program_state": "Sleep",
+                                     "program_delay": 0})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await hass.services.async_call("select", "select_option",
+                                   {"entity_id": RUN_MODE, "option": "Multi Speed"}, blocking=True)
+    hass.states.async_set(HOUSE, "Sleep")
+    await hass.async_block_till_done()
+    assert fan_http.fanspd == 2
+    await _ws(hass_ws_client, hass, {"type": "airscape/admin/save", "entry_id": entry.entry_id,
+                                     "options": {"too_warm_delay": 9}})
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(minutes=16))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert fan_http.fanspd == 5  # the ramp went on
+
+
+async def test_commands(hass, setup, fan_http: FakeFan, hass_ws_client) -> None:
+    hass.states.async_set("binary_sensor.w", "on")
+    async def cmd(**kw):
+        return await _ws(hass_ws_client, hass, {"type": "airscape/admin/command",
+                                                "entry_id": setup.entry_id, **kw})
+    assert (await cmd(command="run_mode", value="Constant"))["success"]
+    assert hass.states.get(RUN_MODE).state == "Constant"
+    assert (await cmd(command="speed", value=3))["success"]
+    assert fan_http.fanspd == 3
+    assert (await cmd(command="preset", key="low_speed", value=4))["success"]
+    assert hass.states.get("number.airscape_3400_whf_low_speed").state == "4.0"
+    assert (await cmd(command="safety", key="safety_too_warm", value=False))["success"]
+    assert hass.states.get("switch.airscape_3400_whf_stop_when_too_warm").state == "off"
+    assert (await cmd(command="add_time"))["success"]
+    assert fan_http.timeremaining == 60
+    assert (await cmd(command="speed", value=0))["success"]
+    res = await cmd(command="add_time")
+    assert not res["success"] and "fan is off" in res["error"]["message"]
+
+
+async def test_import_from_helpers(hass, setup, hass_ws_client) -> None:
+    hass.states.async_set("input_select.old", "No Fan")
+    hass.states.async_set("input_number.old_high", "9.0")
+    res = await _ws(hass_ws_client, hass, {
+        "type": "airscape/admin/import", "entry_id": setup.entry_id,
+        "sources": {"run_mode": "input_select.old", "high_speed": "input_number.old_high",
+                    "low_speed": "input_number.missing"},
+    })
+    assert res["result"]["copied"] == ["run_mode", "high_speed"]
+    assert "low_speed" in res["result"]["errors"]
+    assert hass.states.get(RUN_MODE).state == "No Fan"
+    assert hass.states.get("number.airscape_3400_whf_high_speed").state == "9.0"
+
+
+async def test_not_for_non_admins(hass: HomeAssistant, setup, hass_ws_client, hass_read_only_access_token) -> None:
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    await client.send_json_auto_id({"type": "airscape/admin/state"})
+    res = await client.receive_json()
+    assert not res["success"] and res["error"]["code"] == "unauthorized"

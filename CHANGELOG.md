@@ -1,5 +1,20 @@
 # Changelog
 
+## v2026.12.14.2
+
+- **Airscape page**: every setting on its own tab (Programs, Safety, Temperatures, Shades, Alarm & Bypass,
+  Notifications, Extra Actions, Settings), with searchable pickers, a position slider for each shade, steps you can
+  add, move and remove, and one Save for each change. Bad values are shown in red and nothing is saved until they're
+  fixed. It opens from the sidebar (**Airscape**, can be turned off) and from the integration's **Configure**.
+  Admins only.
+- **Overview** tab: the fan's state, the run mode, the speed (0 to the highest), the presets, the safety switches,
+  Open / Close shades, Add an hour, the house temperatures and windows, the program running, the last stop and the
+  activity log, refreshed every 3 seconds.
+- Extra actions are written in YAML on the page and checked before they're saved.
+- The alarm code is never sent back to the page.
+- Changing a setting applies at once without reloading the fan, so a program that is running carries on. Only the
+  poll interval, highest speed, door wait and failed polls reload it.
+
 ## v2026.12.14.1
 
 First Ltek build, from quielb/hass-airscape 1.0.2. Same domain and unique IDs: it replaces that

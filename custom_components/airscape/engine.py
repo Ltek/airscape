@@ -155,6 +155,23 @@ class Hold:
                 self._cancel = async_call_later(self.hass, self.seconds, self._fire)
 
     @callback
+    def set_seconds(self, seconds: float) -> None:
+        """Change the delay; a hold already counting keeps the time it has had."""
+        if seconds == self.seconds:
+            return
+        self.seconds = seconds
+        if self.since is None or self.fired:
+            return
+        if self._cancel:
+            self._cancel()
+            self._cancel = None
+        remaining = seconds - self.held_for()
+        if remaining <= 0:
+            self._fire(None)
+        else:
+            self._cancel = async_call_later(self.hass, remaining, self._fire)
+
+    @callback
     def _fire(self, _now: datetime | None) -> None:
         self._cancel = None
         if not self.fired:
@@ -222,6 +239,7 @@ class AirscapeEngine:
         self._warm_hold = Hold(hass, 0, self._too_warm)
         self._stop_hold = Hold(hass, 0, self._fan_stopped)
         self._started = False
+        self._program_key: tuple = ()
 
     # ------------------------------------------------------------------ options / listeners
     def opt(self, key: str) -> Any:
@@ -262,11 +280,36 @@ class AirscapeEngine:
 
     # ------------------------------------------------------------------ start / stop
     async def async_start(self) -> None:
+        self._program_key = self._program_config()
+        await self._async_setup_watchers()
+        self._started = True
+        self._evaluate_house(initial=True)
+        self._fan_update()
+
+    async def async_reconfigure(self) -> None:
+        """Apply changed options without losing what runs now (program, holds, log)."""
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
+        self._scripts.clear()
+        program_changed = self._program_config() != self._program_key
+        self._program_key = self._program_config()
+        if program_changed:
+            self._program_hold.reset()
+        await self._async_setup_watchers()
+        self.record("settings", "Settings changed")
+        self._evaluate_house(initial=program_changed)
+        self._fan_update()
+
+    def _program_config(self) -> tuple:
+        return (self.opt(CONF_PROGRAM_ENTITY), self.opt(CONF_PROGRAM_STATE))
+
+    async def _async_setup_watchers(self) -> None:
         hass = self.hass
-        self._program_hold.seconds = float(self.opt(CONF_PROGRAM_DELAY)) * 60
-        self._windows_hold.seconds = float(self.opt(CONF_WINDOWS_DELAY))
-        self._warm_hold.seconds = float(self.opt(CONF_TOO_WARM_DELAY)) * 60
-        self._stop_hold.seconds = float(self.opt(CONF_FAN_STOP_DELAY))
+        self._program_hold.set_seconds(float(self.opt(CONF_PROGRAM_DELAY)) * 60)
+        self._windows_hold.set_seconds(float(self.opt(CONF_WINDOWS_DELAY)))
+        self._warm_hold.set_seconds(float(self.opt(CONF_TOO_WARM_DELAY)) * 60)
+        self._stop_hold.set_seconds(float(self.opt(CONF_FAN_STOP_DELAY)))
 
         for event_type in EVENT_TYPES:
             sequence = self.opt(f"{ACTION_PREFIX}{event_type}") or []
@@ -301,14 +344,11 @@ class AirscapeEngine:
             )
         wake = self.opt(CONF_WAKE_TIME)
         if wake:
-            h, m, s = (int(x) for x in (str(wake).split(":") + ["0", "0"])[:3])
+            h, m, sec = (int(x) for x in (str(wake).split(":") + ["0", "0"])[:3])
             self._unsubs.append(
-                async_track_time_change(hass, self._wake, hour=h, minute=m, second=s)
+                async_track_time_change(hass, self._wake, hour=h, minute=m, second=sec)
             )
         self._unsubs.append(self.coordinator.async_add_listener(self._fan_update))
-        self._started = True
-        self._evaluate_house(initial=True)
-        self._fan_update()
 
     @callback
     def async_stop(self) -> None:

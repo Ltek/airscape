@@ -1,0 +1,488 @@
+"""The admin page: a panel (sidebar + the integration's Configure) and its websocket commands.
+
+Every setting the options flow has is here too, on tabs, with live status. Admins only.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import time as dt_time
+from pathlib import Path
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers.script import async_validate_actions_config
+from homeassistant.util import yaml as yaml_util
+
+from .const import (
+    ACTION_PREFIX,
+    ALARM_STATES,
+    CLOSE_WHEN,
+    CONF_ALARM_CODE,
+    CONF_SIDEBAR,
+    DEFAULTS,
+    DISARM_METHODS,
+    DOMAIN,
+    EVENT_TYPES,
+    MANUAL_START_OPTIONS,
+    OPEN_WHEN,
+    PRESET_NAMES,
+    RULES,
+    RUN_MODES,
+    SPEED_PRESETS,
+    TEXT_DEFAULTS,
+    VERSION,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+PANEL_URL = "airscape"
+PANEL_FILE = "airscape-panel.js"
+STATIC_URL = f"/{DOMAIN}_static"
+FRONTEND_DIR = Path(__file__).parent / "frontend"
+KEEP_CODE = "__keep__"  # the page sends this to leave a stored alarm code as it is
+
+
+# ----------------------------------------------------------------------------- validation
+def _num(low: float, high: float, integer: bool = True):
+    kind = vol.Coerce(int) if integer else vol.Coerce(float)
+    return vol.All(kind, vol.Range(min=low, max=high))
+
+
+def _opt_num(low: float, high: float):
+    return vol.Any(None, "", vol.All(vol.Coerce(float), vol.Range(min=low, max=high)))
+
+
+def _entity(domain: str | list[str] | None = None):
+    def check(value: Any) -> Any:
+        if value in (None, ""):
+            return None
+        value = cv.entity_id(value)
+        if domain:
+            domains = [domain] if isinstance(domain, str) else domain
+            if value.split(".", 1)[0] not in domains:
+                raise vol.Invalid(f"Expected {', '.join(domains)}")
+        return value
+
+    return check
+
+
+def _entities(domain: str | list[str] | None = None):
+    one = _entity(domain)
+    return vol.All(
+        vol.Any(None, [str]),
+        lambda v: [e for e in (one(x) for x in (v or [])) if e],
+    )
+
+
+def _time(value: Any) -> str | None:
+    if value in (None, ""):
+        return None
+    parsed: dt_time = cv.time(value)
+    return parsed.strftime("%H:%M:%S")
+
+
+STEP = vol.Schema(
+    {vol.Required("speed"): vol.In(PRESET_NAMES), vol.Required("after"): _num(0, 600)}
+)
+
+
+def _shades(default: int):
+    item = vol.Schema(
+        {
+            vol.Required("entity"): _entity("cover"),
+            vol.Optional("position", default=default): _num(0, 100),
+        }
+    )
+    return vol.All(vol.Any(None, [item]), lambda v: [x for x in (v or []) if x["entity"]])
+
+
+VALIDATORS: dict[str, Any] = {
+    # fan
+    "minimum_speed": _num(1, 10),
+    "scan_interval": _num(5, 3600),
+    "max_speed": _num(0, 10),
+    "door_timeout": _num(10, 600),
+    "failures_before_unavailable": _num(1, 20),
+    CONF_SIDEBAR: cv.boolean,
+    # temperatures
+    "indoor_sensors": _entities("sensor"),
+    "indoor_rule": vol.In(RULES),
+    "outdoor_sensors": _entities("sensor"),
+    "outdoor_rule": vol.In(RULES),
+    "cooling_margin": _num(0, 30, integer=False),
+    "cooling_max_outdoor": _opt_num(-40, 120),
+    # program
+    "program_entity": _entity(),
+    "program_state": vol.Any(None, cv.string),
+    "program_delay": _num(0, 240),
+    "program_if_already": cv.boolean,
+    "multi_steps": vol.Any(None, [STEP]),
+    "constant_only_if_off": cv.boolean,
+    "wake_time": _time,
+    "wake_multi_steps": vol.Any(None, [STEP]),
+    "wake_constant": vol.In(PRESET_NAMES),
+    "wake_only_if_running": cv.boolean,
+    "manual_start": vol.In(MANUAL_START_OPTIONS),
+    # safety
+    "windows_label": vol.Any(None, cv.string),
+    "windows_entities": _entities(["binary_sensor", "cover"]),
+    "windows_delay": _num(0, 600),
+    "windows_run_mode_off": cv.boolean,
+    "too_warm_margin": _num(-10, 30, integer=False),
+    "too_warm_delay": _num(0, 120),
+    "too_warm_run_mode_off": cv.boolean,
+    "fan_stop_delay": _num(0, 3600),
+    "fan_stop_run_mode_off": cv.boolean,
+    "guard_windows": cv.boolean,
+    "guard_alarm_entity": _entity("alarm_control_panel"),
+    "guard_alarm_states": vol.All(vol.Any(None, [vol.In(ALARM_STATES)]), lambda v: v or []),
+    # shades
+    "open_shades": _shades(100),
+    "open_when": vol.In(OPEN_WHEN),
+    "close_shades": _shades(0),
+    "close_when": vol.In(CLOSE_WHEN),
+    "ask_timeout": _num(1, 120),
+    # alarm
+    "disarm_method": vol.In(DISARM_METHODS),
+    "disarm_mode": vol.Any(None, cv.string),
+    "disarm_skip_entity": _entity(),
+    "alarm_panel": _entity("alarm_control_panel"),
+    CONF_ALARM_CODE: vol.Any(None, cv.string),
+    "disarm_script": _entity("script"),
+    "bypass_run_mode": _entities(["input_boolean", "switch"]),
+    "bypass_fan": _entities(["input_boolean", "switch"]),
+    # notifications
+    "notify_targets": vol.All(vol.Any(None, [cv.string]), lambda v: v or []),
+    "notify_safety": cv.boolean,
+    "notify_bypass": cv.boolean,
+    "notify_blocked": cv.boolean,
+    **{k: vol.Any(None, cv.string) for k in TEXT_DEFAULTS},
+}
+ACTION_KEYS = [f"{ACTION_PREFIX}{t}" for t in EVENT_TYPES]
+# Changing these needs the fan's connection set up again (a reload).
+CONNECTION_KEYS = ("scan_interval", "max_speed", "door_timeout", "failures_before_unavailable")
+
+
+async def async_validate(
+    hass: HomeAssistant, current: dict[str, Any], changes: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """Merge `changes` into `current`. Returns (options, {key: error})."""
+    options = dict(current)
+    errors: dict[str, str] = {}
+    for key, value in changes.items():
+        if key in ACTION_KEYS:
+            try:
+                options[key] = await _parse_actions(hass, value)
+            except (vol.Invalid, HomeAssistantError, ValueError) as err:
+                errors[key] = str(err)
+            continue
+        if key == CONF_ALARM_CODE and value == KEEP_CODE:
+            continue
+        validator = VALIDATORS.get(key)
+        if validator is None:
+            errors[key] = "Unknown setting"
+            continue
+        try:
+            options[key] = validator(value)
+        except (vol.Invalid, ValueError, TypeError) as err:
+            errors[key] = str(err)
+    for key in TEXT_DEFAULTS:  # an emptied text goes back to the default
+        if key in changes and not options.get(key):
+            options[key] = TEXT_DEFAULTS[key]
+    return options, errors
+
+
+async def _parse_actions(hass: HomeAssistant, value: Any) -> list[dict[str, Any]]:
+    """Actions as YAML text (from the page) or a list; validated, then stored as given."""
+    if value in (None, ""):
+        return []
+    if isinstance(value, str):
+        if not value.strip():
+            return []
+        try:
+            parsed = yaml_util.parse_yaml(value)
+        except HomeAssistantError as err:
+            raise ValueError(f"Not valid YAML: {err}") from err
+    else:
+        parsed = value
+    if isinstance(parsed, dict):
+        parsed = [parsed]
+    if not isinstance(parsed, list):
+        raise ValueError("Expected a list of actions")
+    await async_validate_actions_config(hass, cv.SCRIPT_SCHEMA(parsed))
+    return parsed
+
+
+# ----------------------------------------------------------------------------- registration
+async def async_setup_admin(hass: HomeAssistant) -> None:
+    """Register the websocket commands, the files and the panel (once)."""
+    data = hass.data.setdefault(f"{DOMAIN}_admin", {})
+    if not data.get("commands"):
+        for command in (ws_state, ws_save, ws_command, ws_import):
+            websocket_api.async_register_command(hass, command)
+        data["commands"] = True
+    if not data.get("static"):
+        try:
+            from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
+
+            await hass.http.async_register_static_paths(
+                [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), False)]
+            )
+            data["static"] = True
+        except Exception as err:  # noqa: BLE001 - no http (tests): the commands still work
+            _LOGGER.debug("Airscape: page files not served: %s", err)
+    await async_register_panel(hass)
+
+
+async def async_register_panel(hass: HomeAssistant) -> None:
+    """Register (again) the panel; in the sidebar when any fan's setting says so."""
+    try:
+        from homeassistant.components import frontend, panel_custom  # noqa: PLC0415
+    except ImportError:
+        return
+    entries = hass.config_entries.async_entries(DOMAIN)
+    sidebar = any(e.options.get(CONF_SIDEBAR, DEFAULTS[CONF_SIDEBAR]) for e in entries)
+    try:
+        bust = int((FRONTEND_DIR / PANEL_FILE).stat().st_mtime)
+    except OSError:
+        bust = 0
+    try:
+        if PANEL_URL in hass.data.get(frontend.DATA_PANELS, {}):
+            frontend.async_remove_panel(hass, PANEL_URL, warn_if_unknown=False)
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=PANEL_URL,
+            webcomponent_name="airscape-panel",
+            sidebar_title="Airscape" if sidebar else None,
+            sidebar_icon="mdi:fan" if sidebar else None,
+            module_url=f"{STATIC_URL}/{PANEL_FILE}?v={VERSION}&m={bust}",
+            require_admin=True,
+            config_panel_domain=DOMAIN,
+        )
+    except Exception as err:  # noqa: BLE001 - no frontend (tests, safe mode)
+        _LOGGER.debug("Airscape: admin page not registered: %s", err)
+
+
+@callback
+def async_remove_panel(hass: HomeAssistant) -> None:
+    try:
+        from homeassistant.components import frontend  # noqa: PLC0415
+
+        frontend.async_remove_panel(hass, PANEL_URL, warn_if_unknown=False)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+# ----------------------------------------------------------------------------- commands
+def _entry(hass: HomeAssistant, entry_id: str | None):
+    entries = [
+        e
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.state is ConfigEntryState.LOADED
+    ]
+    if entry_id:
+        entries = [e for e in entries if e.entry_id == entry_id]
+    if not entries:
+        raise HomeAssistantError("No Airscape fan is set up (or it isn't loaded)")
+    return entries[0]
+
+
+def _entities_of(hass: HomeAssistant, entry_id: str) -> dict[str, str]:
+    """Our entity IDs by unique-ID key (fan, fanspd, run_mode, ...)."""
+    out: dict[str, str] = {}
+    for e in er.async_entries_for_config_entry(er.async_get(hass), entry_id):
+        if e.unique_id and "_" in e.unique_id:
+            out[e.unique_id.split("_", 1)[1]] = e.entity_id
+    return out
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/admin/state", vol.Optional("entry_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Everything the page shows for one fan."""
+    try:
+        entry = _entry(hass, msg.get("entry_id"))
+    except HomeAssistantError as err:
+        connection.send_result(msg["id"], {"version": VERSION, "error": str(err), "fans": []})
+        return
+    coordinator = entry.runtime_data
+    engine = coordinator.engine
+    options = {k: entry.options.get(k, v) for k, v in DEFAULTS.items()}
+    options.setdefault(CONF_SIDEBAR, DEFAULTS[CONF_SIDEBAR])
+    options[CONF_ALARM_CODE] = KEEP_CODE if entry.options.get(CONF_ALARM_CODE) else ""
+    for key, default in (("open_shades", 100), ("close_shades", 0)):
+        options[key] = [
+            {"entity": v, "position": default} if isinstance(v, str) else v
+            for v in (options.get(key) or [])
+        ]
+    for key in ACTION_KEYS:
+        actions = entry.options.get(key) or []
+        options[key] = yaml_util.dump(actions) if actions else ""
+    data = coordinator.data or {}
+    connection.send_result(
+        msg["id"],
+        {
+            "version": VERSION,
+            "entry_id": entry.entry_id,
+            "fans": [
+                {"entry_id": e.entry_id, "title": e.title}
+                for e in hass.config_entries.async_entries(DOMAIN)
+            ],
+            "title": entry.title,
+            "host": entry.data.get("host"),
+            "options": options,
+            "defaults": DEFAULTS,
+            "fan": {
+                "online": coordinator.last_update_success,
+                "speed": int(data.get("fanspd") or 0),
+                "max_speed": coordinator.client.max_speed,
+                "timer": data.get("timeremaining"),
+                "attic": data.get("attic"),
+                "cfm": data.get("cfm"),
+                "power": data.get("power"),
+                "model": data.get("model"),
+                "softver": data.get("softver"),
+                "doors_moving": bool(data.get("doorinprocess")),
+            },
+            "engine": engine.snapshot() if engine else None,
+            "entities": _entities_of(hass, entry.entry_id),
+            "labels": sorted(
+                ({"id": lbl.label_id, "name": lbl.name} for lbl in lr.async_get(hass).async_list_labels()),
+                key=lambda x: x["name"].lower(),
+            ),
+            "choices": {
+                "rules": RULES,
+                "presets": PRESET_NAMES,
+                "manual_start": MANUAL_START_OPTIONS,
+                "open_when": OPEN_WHEN,
+                "close_when": CLOSE_WHEN,
+                "disarm_methods": DISARM_METHODS,
+                "alarm_states": ALARM_STATES,
+                "run_modes": RUN_MODES,
+                "events": EVENT_TYPES,
+                "speed_presets": list(SPEED_PRESETS),
+            },
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/admin/save",
+        vol.Required("entry_id"): str,
+        vol.Required("options"): dict,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Save changed settings. Nothing is saved when any of them is not valid."""
+    try:
+        entry = _entry(hass, msg["entry_id"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "not_found", str(err))
+        return
+    options, errors = await async_validate(hass, dict(entry.options), msg["options"])
+    if errors:
+        connection.send_result(msg["id"], {"saved": False, "errors": errors})
+        return
+    hass.config_entries.async_update_entry(entry, options=options)
+    connection.send_result(msg["id"], {"saved": True, "errors": {}})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/admin/command",
+        vol.Required("entry_id"): str,
+        vol.Required("command"): vol.In(
+            ["run_mode", "speed", "preset", "safety", "open_shades", "close_shades", "add_time"]
+        ),
+        vol.Optional("key"): str,
+        vol.Optional("value"): vol.Any(str, int, float, bool),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_command(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """The Overview tab's controls."""
+    try:
+        entry = _entry(hass, msg["entry_id"])
+        engine = entry.runtime_data.engine
+        command, value = msg["command"], msg.get("value")
+        if command == "run_mode":
+            await engine.async_set_run_mode(str(value), "Set on the Airscape page")
+        elif command == "speed":
+            await engine.async_set_speed(int(value), "Speed set on the Airscape page")
+        elif command == "preset":
+            key = msg.get("key", "")
+            if key not in SPEED_PRESETS:
+                raise HomeAssistantError(f"Unknown preset {key}")
+            engine.set_preset(key, float(int(value)))
+        elif command == "safety":
+            engine.set_safety(msg.get("key", ""), bool(value))
+        elif command == "open_shades":
+            await engine.async_open_shades()
+        elif command == "close_shades":
+            await engine.async_close_shades()
+        elif command == "add_time":
+            if not (entry.runtime_data.data or {}).get("fanspd"):
+                raise HomeAssistantError("The fan is off: start it before adding time")
+            await entry.runtime_data.async_run(entry.runtime_data.client.async_add_hour)
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "failed", str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/admin/import",
+        vol.Required("entry_id"): str,
+        vol.Required("sources"): {str: str},
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Copy other entities' current values into the run mode and presets, once."""
+    try:
+        entry = _entry(hass, msg["entry_id"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "not_found", str(err))
+        return
+    engine = entry.runtime_data.engine
+    copied, errors = [], {}
+    for key, source in msg["sources"].items():
+        if not source:
+            continue
+        state = hass.states.get(source)
+        if state is None:
+            errors[key] = f"{source} not found"
+            continue
+        if key == "run_mode":
+            if state.state not in RUN_MODES:
+                errors[key] = f"{state.state} isn't one of {', '.join(RUN_MODES)}"
+                continue
+            await engine.async_set_run_mode(state.state, f"Copied from {source}")
+        elif key in SPEED_PRESETS:
+            try:
+                engine.set_preset(key, float(int(round(float(state.state)))))
+            except ValueError:
+                errors[key] = f"{source} is {state.state}, not a number"
+                continue
+        else:
+            errors[key] = "Unknown"
+            continue
+        copied.append(key)
+    connection.send_result(msg["id"], {"copied": copied, "errors": errors})

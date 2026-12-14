@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 DOMAIN = "airscape"
-VERSION = "2026.12.14.1"
+VERSION = "2026.12.14.2"
 
 EVENT = "airscape_event"
 
@@ -15,6 +15,7 @@ CONF_SCAN_INTERVAL = "scan_interval"
 CONF_MAX_SPEED = "max_speed"  # 0 = from the model
 CONF_DOOR_TIMEOUT = "door_timeout"  # seconds
 CONF_FAILURES = "failures_before_unavailable"
+CONF_SIDEBAR = "sidebar"
 
 DEFAULT_MINIMUM_SPEED = 1
 DEFAULT_SCAN_INTERVAL = 5
@@ -158,6 +159,7 @@ DEFAULTS: dict[str, Any] = {
     CONF_MAX_SPEED: 0,
     CONF_DOOR_TIMEOUT: 90,
     CONF_FAILURES: 3,
+    CONF_SIDEBAR: True,
     CONF_INDOOR_SENSORS: [],
     CONF_INDOOR_RULE: "average",
     CONF_OUTDOOR_SENSORS: [],

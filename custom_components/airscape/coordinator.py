@@ -39,6 +39,7 @@ class AirscapeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self.client = client
         self.engine = None  # AirscapeEngine, set in async_setup_entry
+        self.options_seen: dict[str, Any] = {}
         self._failures = 0
 
     async def _async_update_data(self) -> dict[str, Any]:

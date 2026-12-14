@@ -5,7 +5,10 @@
     "@Ltek"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "http",
+    "websocket_api"
+  ],
   "documentation": "https://github.com/Ltek/airscape",
   "integration_type": "device",
   "iot_class": "local_polling",
@@ -14,5 +17,9 @@
     "custom_components.airscape"
   ],
   "requirements": [],
-  "version": "2026.12.14.1"
+  "version": "2026.12.14.2",
+  "after_dependencies": [
+    "frontend",
+    "panel_custom"
+  ]
 }

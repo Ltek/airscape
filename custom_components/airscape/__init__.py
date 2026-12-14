@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
@@ -16,6 +16,7 @@ from .const import (
     CONF_DOOR_TIMEOUT,
     CONF_MAX_SPEED,
     CONF_SCAN_INTERVAL,
+    CONF_SIDEBAR,
     DEFAULT_SCAN_INTERVAL,
     DEFAULTS,
     DOMAIN,
@@ -75,7 +76,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) -> 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await coordinator.engine.async_start()
     entry.async_on_unload(coordinator.engine.async_stop)
-    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
+    coordinator.options_seen = dict(entry.options)
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+
+    from .admin import async_setup_admin  # noqa: PLC0415
+
+    await async_setup_admin(hass)
     return True
 
 
@@ -92,9 +98,31 @@ def _fix_device_connections(hass: HomeAssistant, entry: ConfigEntry, mac: str) -
 
 async def async_unload_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    others = [
+        e for e in hass.config_entries.async_entries(DOMAIN)
+        if e.entry_id != entry.entry_id and e.state is ConfigEntryState.LOADED
+    ]
+    if unloaded and not others:
+        from .admin import async_remove_panel  # noqa: PLC0415
+
+        async_remove_panel(hass)
+    return unloaded
 
 
-async def _async_reload_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) -> None:
-    """Reload after the options change."""
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _async_options_updated(hass: HomeAssistant, entry: AirscapeConfigEntry) -> None:
+    """Apply changed options: the fan's connection needs a reload; the rest applies in place."""
+    from .admin import CONNECTION_KEYS, async_register_panel  # noqa: PLC0415
+
+    coordinator = entry.runtime_data
+    before = getattr(coordinator, "options_seen", {})
+    after = dict(entry.options)
+    coordinator.options_seen = after
+    changed = {k for k in set(before) | set(after) if before.get(k) != after.get(k)}
+    if changed & set(CONNECTION_KEYS):
+        await hass.config_entries.async_reload(entry.entry_id)
+        return
+    if CONF_SIDEBAR in changed:
+        await async_register_panel(hass)
+    if changed - {CONF_SIDEBAR}:
+        await coordinator.engine.async_reconfigure()

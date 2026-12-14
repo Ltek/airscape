@@ -190,7 +190,23 @@ The run mode, presets, switches and house values keep working while the fan can'
 
 ## 🛠️ Settings
 
-Settings → Devices & services → Airscape (Ltek) → **Configure**. To change the fan's address, use **Reconfigure**.
+Everything is set up on one admin page: **Airscape** in the sidebar, or Settings → Devices & services →
+Airscape (Ltek) → **Configure**. Admins only. Change what you need on a tab and press **Save**; a setting applies at
+once, and a program that is running carries on. To change the fan's address, use **Reconfigure** on the integration.
+
+| Tab | What's on it |
+|---|---|
+| **Overview** | The fan's state, run mode, speed, presets, safety switches, Open / Close shades, Add an hour, the house temperatures and windows, the program, the last stop and the activity log, live |
+| **Programs** | What starts the sleep program and after how long; Multi Speed and wake steps; what a start while Off does |
+| **Safety** | Windows, delays, too warm, what happens after the fan stops, the start checks |
+| **Temperatures** | Indoor and outdoor sensors and how to combine each; when cooling is available |
+| **Shades** | Shades to open and to close, each with its position, and when |
+| **Alarm & Bypass** | How to disarm; bypass switches to keep on |
+| **Notifications** | Where they go, which are sent, and every text |
+| **Extra Actions** | Your own actions for each event, in YAML |
+| **Settings** | The fan's connection, the sidebar, and copying values from old helpers |
+
+The same settings are also in the integration's options flow, grouped as below.
 
 | Page | What it sets |
 |---|---|
