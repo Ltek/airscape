@@ -41,10 +41,12 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_call_later,
+    async_track_point_in_utc_time,
     async_track_state_change_event,
     async_track_time_change,
 )
 from homeassistant.helpers.script import Script, async_validate_actions_config
+from homeassistant.helpers.sun import get_astral_event_next
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
@@ -104,8 +106,10 @@ from .const import (
     CONF_TOO_WARM_RUN_MODE_OFF,
     CONF_WAKE_CONSTANT,
     CONF_WAKE_MULTI_STEPS,
+    CONF_WAKE_OFFSET,
     CONF_WAKE_ONLY_IF_RUNNING,
     CONF_WAKE_TIME,
+    CONF_WAKE_WHEN,
     CONF_WINDOWS_DELAY,
     CONF_WINDOWS_ENTITIES,
     CONF_WINDOWS_LABEL,
@@ -241,6 +245,8 @@ class AirscapeEngine:
         self._stop_hold = Hold(hass, 0, self._fan_stopped)
         self._started = False
         self._program_key: tuple = ()
+        self._sun_wake: CALLBACK_TYPE | None = None
+        self.next_wake: datetime | None = None
 
     # ------------------------------------------------------------------ options / listeners
     def opt(self, key: str) -> Any:
@@ -343,12 +349,16 @@ class AirscapeEngine:
             self._unsubs.append(
                 async_track_state_change_event(hass, sorted(watched), self._state_changed)
             )
+        wake_when = self.opt(CONF_WAKE_WHEN) or "time"
         wake = self.opt(CONF_WAKE_TIME)
-        if wake:
+        if wake_when == "time" and wake:
             h, m, sec = (int(x) for x in (str(wake).split(":") + ["0", "0"])[:3])
             self._unsubs.append(
                 async_track_time_change(hass, self._wake, hour=h, minute=m, second=sec)
             )
+        elif wake_when in ("dawn", "sunrise"):
+            self._schedule_sun_wake()
+            self._unsubs.append(self._cancel_sun_wake)
         self._unsubs.append(self.coordinator.async_add_listener(self._fan_update))
 
     @callback
@@ -698,6 +708,33 @@ class AirscapeEngine:
             )
 
     @callback
+    def _schedule_sun_wake(self) -> None:
+        """Wake at the next dawn or sunrise (plus the offset), then the one after, and so on."""
+        self._cancel_sun_wake()
+        event = self.opt(CONF_WAKE_WHEN)
+        offset = timedelta(minutes=float(self.opt(CONF_WAKE_OFFSET) or 0))
+        try:
+            when = get_astral_event_next(self.hass, event, dt_util.utcnow(), offset)
+        except Exception as err:  # noqa: BLE001 - e.g. no location set, or no dawn (far north)
+            self.record("error", f"Wake at {event}: {err}")
+            return
+        self.next_wake = when
+
+        @callback
+        def fire(now: datetime) -> None:
+            self._sun_wake = None
+            self._wake(now)
+            self._schedule_sun_wake()
+
+        self._sun_wake = async_track_point_in_utc_time(self.hass, fire, when)
+
+    @callback
+    def _cancel_sun_wake(self) -> None:
+        if getattr(self, "_sun_wake", None):
+            self._sun_wake()
+        self._sun_wake = None
+
+    @callback
     def _wake(self, _now: datetime) -> None:
         mode = self.run_mode
         if mode not in (RUN_MODE_MULTI, RUN_MODE_CONSTANT):
@@ -1017,6 +1054,7 @@ class AirscapeEngine:
             "presets": dict(self.presets),
             "safety": dict(self.safety),
             "program": self.program_text(),
+            "next_wake": self.next_wake.isoformat() if self.next_wake else None,
             "blocked_reason": self.blocked_reason,
             "indoor": self.indoor,
             "outdoor": self.outdoor,

@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.14.4
+
+- **Wake at dawn or sunrise**, with minutes before or after (e.g. 30 minutes before sunrise), as well as at a time.
+  Uses your Home Assistant location; the page shows when the next wake is.
+- The **Programs** tab is now **Actions**, and the extra actions moved into it: Sleep, Wake, Starting by hand, then
+  one section for each event's extra actions (marked *set* when it has some). The Extra Actions tab is gone.
+- Every section on every tab folds, and all start folded, each showing a one-line summary. *Expand all* /
+  *Collapse all* at the top of each tab. A section with a setting that needs fixing opens itself.
+
 ## v2026.12.14.3
 
 - **Export and import** (Airscape page → Settings): download every setting and the speed presets as a YAML file

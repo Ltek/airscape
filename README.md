@@ -80,7 +80,7 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 | **Preset** | A speed the programs use: low, medium, high and constant. |
 | **Program** | A sequence of speed steps run by the integration: the sleep program and the wake steps. |
 | **Sleep program** | Starts when an entity (e.g. your house mode) has a state (Sleep) for a time (30 minutes). |
-| **Wake** | At a set time, winds a running fan down. |
+| **Wake** | At a set time, or at dawn or sunrise, winds a running fan down. |
 | **Safety stop** | The integration turns the fan off: every window closed, or too warm outside. |
 | **Start check** | The integration refuses to start the fan: every window closed, or the alarm not in an allowed state. |
 | **Indoor / Outdoor** | A temperature combined from the sensors you choose. |
@@ -98,7 +98,7 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 | **Speed changes** | One request at a time to the fan; each step checked; waits for the doors when starting |
 | **Run mode and presets** | Kept across restarts; usable while the fan is offline |
 | **Sleep program** | Started by any entity and state after a delay; Multi Speed steps you set; Constant only if the fan is off, or always |
-| **Wake** | A time; wake steps for Multi Speed, a speed for Constant; can start the fan or only slow it |
+| **Wake** | A time, dawn or sunrise (with minutes before or after); wake steps for Multi Speed, a speed for Constant; can start the fan or only slow it |
 | **Never restarted** | A program stops on a run-mode change, a safety stop or the fan being turned off, and never starts the fan again |
 | **Window stop** | Every window closed for N seconds; a label and/or a list; unavailable sensors skipped |
 | **Too-warm stop** | Outside warmer than inside by a margin for N minutes; can set the run mode Off |
@@ -193,18 +193,17 @@ The run mode, presets, switches and house values keep working while the fan can'
 
 Everything is set up on one admin page: **Airscape** in the sidebar, or Settings → Devices & services →
 Airscape (Ltek) → **Configure**. Admins only. Change what you need on a tab and press **Save**; a setting applies at
-once, and a program that is running carries on. To change the fan's address, use **Reconfigure** on the integration.
+once, and a program that is running carries on. Every section folds (all start folded, with a summary); *Expand all* opens a whole tab. To change the fan's address, use **Reconfigure** on the integration.
 
 | Tab | What's on it |
 |---|---|
 | **Overview** | The fan's state, run mode, speed, presets, safety switches, Open / Close shades, Add an hour, the house temperatures and windows, the program, the last stop and the activity log, live |
-| **Programs** | What starts the sleep program and after how long; Multi Speed and wake steps; what a start while Off does |
+| **Actions** | Sleep: what starts it and after how long, the Multi Speed steps. Wake: at a time, at dawn or at sunrise (with minutes before or after), and its steps. What a start while Off does. The extra actions for each event, each in its own section |
 | **Safety** | Windows, delays, too warm, what happens after the fan stops, the start checks |
 | **Temperatures** | Indoor and outdoor sensors and how to combine each; when cooling is available |
 | **Shades** | Shades to open and to close, each with its position, and when |
 | **Alarm & Bypass** | How to disarm; bypass switches to keep on |
 | **Notifications** | Where they go, which are sent, and every text |
-| **Extra Actions** | Your own actions for each event, in YAML |
 | **Settings** | The fan's connection, the sidebar, copying values from old helpers, and **export and import** of every setting |
 
 The same settings are also in the integration's options flow, grouped as below.
@@ -364,7 +363,7 @@ triggers:
       type: safety_stop
 ```
 
-The same values are variables in the **Extra actions** for each event.
+The same values are variables in each event's extra actions (Actions tab).
 
 ---
 

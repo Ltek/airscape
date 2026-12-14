@@ -495,3 +495,25 @@ async def test_failed_polls_before_unavailable_is_an_option(hass, fan_http, free
     fan_http.fail_next = 1
     await _tick(hass, freezer, seconds=10)
     assert hass.states.get(FAN).state == "unavailable"
+
+
+@pytest.mark.parametrize(("event", "offset"), [("sunrise", -30), ("dawn", 0), ("sunrise", 15)])
+async def test_wake_at_dawn_or_sunrise(hass, fan_http, freezer, windows_open, event, offset) -> None:
+    from homeassistant.helpers.sun import get_astral_event_next
+    from homeassistant.util import dt as dt_util
+
+    await hass.config.async_set_time_zone("America/Los_Angeles")
+    freezer.move_to("2026-07-01 00:30:00-07:00")
+    fan_http.fanspd = 8
+    entry = await _setup(hass, wake_when=event, wake_offset=offset)
+    await _run_mode(hass, "Constant")
+    when = get_astral_event_next(hass, event, dt_util.utcnow(), timedelta(minutes=offset))
+    assert entry.runtime_data.engine.next_wake == when
+    freezer.move_to(when - timedelta(seconds=5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert fan_http.fanspd == 8
+    await _tick(hass, freezer, seconds=10)
+    assert fan_http.fanspd == 2  # the wake speed (low)
+    # And it's set for the next day.
+    assert entry.runtime_data.engine.next_wake > when + timedelta(hours=20)

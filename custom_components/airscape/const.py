@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 DOMAIN = "airscape"
-VERSION = "2026.12.14.3"
+VERSION = "2026.12.14.4"
 
 EVENT = "airscape_event"
 
@@ -57,6 +57,9 @@ CONF_PROGRAM_IF_ALREADY = "program_if_already"
 CONF_MULTI_STEPS = "multi_steps"
 CONF_CONSTANT_ONLY_IF_OFF = "constant_only_if_off"
 CONF_WAKE_TIME = "wake_time"
+CONF_WAKE_WHEN = "wake_when"
+CONF_WAKE_OFFSET = "wake_offset"  # minutes; negative = before
+WAKE_WHEN = ["time", "dawn", "sunrise"]
 CONF_WAKE_MULTI_STEPS = "wake_multi_steps"
 CONF_WAKE_CONSTANT = "wake_constant"
 CONF_WAKE_ONLY_IF_RUNNING = "wake_only_if_running"
@@ -178,6 +181,8 @@ DEFAULTS: dict[str, Any] = {
     ],
     CONF_CONSTANT_ONLY_IF_OFF: True,
     CONF_WAKE_TIME: None,
+    CONF_WAKE_WHEN: "time",
+    CONF_WAKE_OFFSET: 0,
     CONF_WAKE_MULTI_STEPS: [
         {"speed": "medium", "after": 0},
         {"speed": "low", "after": 30},

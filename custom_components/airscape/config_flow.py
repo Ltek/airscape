@@ -70,8 +70,10 @@ from .const import (
     CONF_TOO_WARM_RUN_MODE_OFF,
     CONF_WAKE_CONSTANT,
     CONF_WAKE_MULTI_STEPS,
+    CONF_WAKE_OFFSET,
     CONF_WAKE_ONLY_IF_RUNNING,
     CONF_WAKE_TIME,
+    CONF_WAKE_WHEN,
     CONF_WINDOWS_DELAY,
     CONF_WINDOWS_ENTITIES,
     CONF_WINDOWS_LABEL,
@@ -90,6 +92,7 @@ from .const import (
     RUN_MODES,
     SPEED_PRESETS,
     TEXT_DEFAULTS,
+    WAKE_WHEN,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -286,7 +289,9 @@ class AirscapeOptionsFlow(OptionsFlow):
             CONF_PROGRAM_IF_ALREADY,
             CONF_MULTI_STEPS,
             CONF_CONSTANT_ONLY_IF_OFF,
+            CONF_WAKE_WHEN,
             CONF_WAKE_TIME,
+            CONF_WAKE_OFFSET,
             CONF_WAKE_MULTI_STEPS,
     CONF_WAKE_ONLY_IF_RUNNING,
             CONF_WAKE_CONSTANT,
@@ -304,7 +309,9 @@ class AirscapeOptionsFlow(OptionsFlow):
                 self._req(CONF_PROGRAM_IF_ALREADY): selector.BooleanSelector(),
                 self._opt(CONF_MULTI_STEPS): _steps(),
                 self._req(CONF_CONSTANT_ONLY_IF_OFF): selector.BooleanSelector(),
+                self._req(CONF_WAKE_WHEN): _choice(WAKE_WHEN, "wake_when"),
                 self._opt(CONF_WAKE_TIME): selector.TimeSelector(),
+                self._req(CONF_WAKE_OFFSET): _box(-180, 180, UnitOfTime.MINUTES),
                 self._opt(CONF_WAKE_MULTI_STEPS): _steps(),
                 self._req(CONF_WAKE_CONSTANT): _choice(PRESET_NAMES, "preset"),
                 self._req(CONF_WAKE_ONLY_IF_RUNNING): selector.BooleanSelector(),

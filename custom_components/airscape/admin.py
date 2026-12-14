@@ -39,6 +39,7 @@ from .const import (
     SPEED_PRESETS,
     TEXT_DEFAULTS,
     VERSION,
+    WAKE_WHEN,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -127,6 +128,8 @@ VALIDATORS: dict[str, Any] = {
     "multi_steps": vol.Any(None, [STEP]),
     "constant_only_if_off": cv.boolean,
     "wake_time": _time,
+    "wake_when": vol.In(WAKE_WHEN),
+    "wake_offset": _num(-180, 180),
     "wake_multi_steps": vol.Any(None, [STEP]),
     "wake_constant": vol.In(PRESET_NAMES),
     "wake_only_if_running": cv.boolean,
@@ -372,6 +375,7 @@ def ws_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
                 "alarm_states": ALARM_STATES,
                 "run_modes": RUN_MODES,
                 "events": EVENT_TYPES,
+                "wake_when": WAKE_WHEN,
                 "speed_presets": list(SPEED_PRESETS),
             },
         },

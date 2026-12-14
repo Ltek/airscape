@@ -12,6 +12,7 @@ const LABEL = {
   manual_start: { constant: "Set the run mode to Constant", multi: "Set the run mode to Multi Speed", no_fan: "Set the run mode to No Fan", nothing: "Nothing" },
   open_when: { always: "Always", after_sunset: "Only after sunset", never: "Never" },
   close_when: { always: "Close them", ask: "Ask first", never: "Leave them" },
+  wake_when: { time: "A time", dawn: "Dawn", sunrise: "Sunrise" },
   disarm_methods: { none: "Nothing", house_modes: "House Modes", alarm_panel: "Alarm panel", script: "A script" },
   alarm_states: { disarmed: "Disarmed", armed_home: "Armed home", armed_away: "Armed away", armed_night: "Armed night", armed_vacation: "Armed vacation", armed_custom_bypass: "Armed custom bypass" },
   events: { run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", fan_started: "Fan started", fan_stopped: "Fan stopped (after the delay)", safety_stop: "Safety stop", cooling_available: "Cooling available", start_blocked: "Start refused" },
@@ -23,8 +24,9 @@ const TEXTS = [
   ["text_bypass_restored_title", "text_bypass_restored", "Bypass restored"],
   ["text_ask_title", "text_ask", "Close shades question"],
 ];
-const TABS = [["overview", "Overview"], ["programs", "Programs"], ["safety", "Safety"], ["temperatures", "Temperatures"],
-  ["shades", "Shades"], ["alarm", "Alarm & Bypass"], ["notifications", "Notifications"], ["actions", "Extra Actions"], ["settings", "Settings"]];
+const TABS = [["overview", "Overview"], ["actions", "Actions"], ["safety", "Safety"], ["temperatures", "Temperatures"],
+  ["shades", "Shades"], ["alarm", "Alarm & Bypass"], ["notifications", "Notifications"], ["settings", "Settings"]];
+const OLD_TABS = { programs: "actions" };
 
 /** A settings row, as Home Assistant's own pages: the title and a description on the left, the control beside them. */
 const SROW = (title, desc, ctl, err = "", wide = false) => `<div class="srow ${wide ? "wide" : ""}"><div class="sinfo"><div class="stitle">${title}</div>${desc ? `<div class="sdesc">${desc}</div>` : ""}${err ? `<div class="errtxt">${esc(err)}</div>` : ""}</div><div class="sctl">${ctl}</div></div>`;
@@ -125,7 +127,8 @@ class AirscapePanel extends HTMLElement {
     this._inited = true;
     try {
       const q = new URLSearchParams(location.search);
-      if (q.get("tab") && TABS.some(([k]) => k === q.get("tab"))) this._tab = q.get("tab");
+      const tab = OLD_TABS[q.get("tab")] || q.get("tab");
+      if (tab && TABS.some(([k]) => k === tab)) this._tab = tab;
       if (q.get("entry")) this._entryId = q.get("entry");
     } catch (_) {}
     await this._reload();
@@ -219,9 +222,9 @@ class AirscapePanel extends HTMLElement {
     let body;
     if (!st) body = `<div class="muted pad">Loading…</div>`;
     else if (st.error) body = `<div class="hc"><div class="pad">${esc(st.error)}<div class="muted">Add the fan under Settings → Devices & services → Add integration → Airscape (Ltek).</div></div></div>`;
-    else body = ({ overview: () => this._renderOverview(), programs: () => this._renderPrograms(), safety: () => this._renderSafety(),
+    else body = this._foldBar() + ({ overview: () => this._renderOverview(), actions: () => this._renderActionsTab(), safety: () => this._renderSafety(),
       temperatures: () => this._renderTemps(), shades: () => this._renderShades(), alarm: () => this._renderAlarm(),
-      notifications: () => this._renderNotify(), actions: () => this._renderActions(), settings: () => this._renderSettings() })[this._tab]();
+      notifications: () => this._renderNotify(), settings: () => this._renderSettings() })[this._tab]();
     this._main.innerHTML = `
       <div class="top">
         <div class="lead">${this._narrow ? `<button class="icon menu" data-act="menu" title="Menu"><svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg></button>` : ""}
@@ -321,7 +324,7 @@ class AirscapePanel extends HTMLElement {
     return `<div class="rows">${steps.map((s, i) => `<div class="lrow">
         <span class="n">${i + 1}</span>
         ${this._select(`${path}.${i}.speed`, presets, LABEL.presets)}
-        <span class="unit">${i === 0 ? "when the program starts, after" : "then after"}</span>
+        <span class="unit">${i === 0 ? "when it starts, after" : "then after"}</span>
         ${this._num(`${path}.${i}.after`, { min: 0, max: 600, unit: "min" })}
         <div class="grow"></div>
         <button class="ibtn" data-act="row-up" data-k="${path}" data-v="${i}" title="Move up" ${i === 0 ? "disabled" : ""}><ha-icon icon="mdi:arrow-up"></ha-icon></button>
@@ -342,8 +345,21 @@ class AirscapePanel extends HTMLElement {
       <button class="btn small" data-act="row-add" data-k="${path}" data-v='{"entity":"","position":${def}}'>+ Add a shade</button></div>`;
   }
 
-  _card(title, intro, rows) {
-    return `<div class="hc fold"><h2 class="fold-title">${title}</h2>${intro ? `<div class="fold-intro">${intro}</div>` : ""}<div class="rowsbox">${rows}</div></div>`;
+  /** A section that folds. All start closed; what's opened stays open on redraws; one with an error opens itself. */
+  _fold(title, inner, summary = "") {
+    const key = `${this._tab}:${title.replace(/<[^>]*>/g, "")}`;
+    (this._foldKeys ||= []).push(key);
+    const open = this._openCards?.has(key) || inner.includes('class="errtxt');
+    return `<div class="hc fold cfold ${open ? "" : "shut"}"><h2 class="fold-title" data-act="fold" data-v="${esc(key)}">
+      <span class="ft">${title}</span>${summary ? `<span class="fsum">${summary}</span>` : ""}<span class="chev"></span></h2>
+      <div class="fbody">${inner}</div></div>`;
+  }
+  _card(title, intro, rows, summary = "") {
+    return this._fold(title, `${intro ? `<div class="fold-intro">${intro}</div>` : ""}<div class="rowsbox">${rows}</div>`, summary);
+  }
+  _foldBar() {
+    this._foldKeys = [];
+    return `<div class="foldbar"><button class="linkbtn" data-act="fold-all" data-v="1">Expand all</button> · <button class="linkbtn" data-act="fold-all" data-v="0">Collapse all</button></div>`;
   }
 
   // ------------------------------------------------------------------ tabs
@@ -354,8 +370,7 @@ class AirscapePanel extends HTMLElement {
     const tile = (icon, label, value) => `<div class="tile"><ha-icon icon="${icon}"></ha-icon><div><div class="tl">${label}</div><div class="tv">${value}</div></div></div>`;
     const temp = (v) => (v == null ? "—" : `${v}°`);
     const log = (e.log || []).slice(0, 12);
-    return `
-      <div class="hc fold"><h2 class="fold-title">${esc(st.title)} ${fanState}</h2>
+    return this._fold(`${esc(st.title)}`, `
         <div class="tiles" id="live-tiles">${this._tilesHtml()}</div>
         ${SROW("Run mode", "What the fan is set up to do. Off: nothing runs on its own.",
           `<div class="seg">${ch.run_modes.map((m) => `<button class="${m === e.run_mode ? "on" : ""}" data-act="run-mode" data-v="${esc(m)}">${esc(m)}</button>`).join("")}</div>`)}
@@ -363,28 +378,28 @@ class AirscapePanel extends HTMLElement {
           `<div class="speed"><button class="btn" data-act="speed" data-v="${Math.max(0, f.speed - 1)}" ${f.speed ? "" : "disabled"}>−</button>
            ${Array.from({ length: maxs + 1 }, (_, i) => `<button class="sp ${i === f.speed ? "on" : ""}" data-act="speed" data-v="${i}">${i === 0 ? "Off" : i}</button>`).join("")}
            <button class="btn" data-act="speed" data-v="${Math.min(maxs, f.speed + 1)}">+</button></div>`)}
-        ${SROW("Speed presets", "The speeds the programs use.",
+        ${SROW("Speed presets", "The speeds Sleep and Wake use.",
           `<div class="presets">${ch.speed_presets.map((k) => `<label>${esc(LABEL.presets[k.replace("_speed", "")])}<input type="number" min="1" max="${maxs}" data-preset="${k}" value="${esc(e.presets?.[k] ?? "")}"></label>`).join("")}</div>`)}
         ${SROW("Safety stops", "Turn a stop off only while you need to (e.g. testing).",
           `<div class="sw-list"><label class="swl">${SWITCH(`data-safety="safety_windows"`, e.safety?.safety_windows !== false, "Stop when windows close")} Stop when windows close</label>
            <label class="swl">${SWITCH(`data-safety="safety_too_warm"`, e.safety?.safety_too_warm !== false, "Stop when too warm")} Stop when too warm</label></div>`)}
         ${SROW("Quick actions", "", `<div class="row-btns"><button class="btn" data-act="cmd" data-v="open_shades"><ha-icon icon="mdi:roller-shade"></ha-icon> Open shades</button>
           <button class="btn" data-act="cmd" data-v="close_shades"><ha-icon icon="mdi:roller-shade-closed"></ha-icon> Close shades</button>
-          <button class="btn" data-act="cmd" data-v="add_time" ${f.speed ? "" : "disabled"}><ha-icon icon="mdi:timer-plus-outline"></ha-icon> Add an hour</button></div>`)}
-      </div>
-      <div class="hc fold"><h2 class="fold-title">House</h2>
+          <button class="btn" data-act="cmd" data-v="add_time" ${f.speed ? "" : "disabled"}><ha-icon icon="mdi:timer-plus-outline"></ha-icon> Add an hour</button></div>`)}`,
+        `${fanState} <span class="badge">${esc(e.run_mode || "")}</span>`)
+      + this._fold("House", `
         <div class="tiles">
           ${tile("mdi:home-thermometer-outline", "Indoor", temp(e.indoor))}
           ${tile("mdi:thermometer", "Outdoor", temp(e.outdoor))}
           ${tile("mdi:snowflake-thermometer", "Cooling available", e.cooling_available == null ? "—" : e.cooling_available ? "Yes" : "No")}
           ${tile("mdi:window-open-variant", "Windows open", e.windows_open == null ? "unknown" : e.windows_open ? "Yes" : "All closed")}
         </div>
-        ${!(e.windows || []).length ? `<div class="fold-intro muted">No window sensors chosen yet: the window stop and start check are off. Set them on the <a href="#" data-act="tab" data-v="safety">Safety</a> tab.</div>` : ""}
-      </div>
-      <div class="hc fold"><h2 class="fold-title">Activity</h2>
-        <div class="fold-intro">Program: <b>${esc(e.program || "Idle")}</b>${e.last_stop ? ` · Last stop: <b>${esc(e.last_stop.reason)}</b> (${esc(ago(e.last_stop.time))})` : ""}${e.blocked_reason ? ` · <span class="errtxt">Programs held: ${esc(e.blocked_reason)}</span>` : ""}</div>
-        ${log.length ? `<div class="list">${log.map((l) => `<div class="item"><span class="kind">${esc(l.kind)}</span><div class="grow">${esc(l.text)}</div><span class="muted nowrap">${esc(ago(l.time))}</span></div>`).join("")}</div>` : `<div class="empty">Nothing yet.</div>`}
-      </div>`;
+        ${!(e.windows || []).length ? `<div class="fold-intro muted">No window sensors chosen yet: the window stop and start check are off. Set them on the <a href="#" data-act="tab" data-v="safety">Safety</a> tab.</div>` : ""}`,
+        `${temp(e.indoor)} in · ${temp(e.outdoor)} out · windows ${e.windows_open == null ? "?" : e.windows_open ? "open" : "closed"}`)
+      + this._fold("Activity", `
+        <div class="fold-intro">Running: <b>${esc(e.program || "Idle")}</b>${e.last_stop ? ` · Last stop: <b>${esc(e.last_stop.reason)}</b> (${esc(ago(e.last_stop.time))})` : ""}${e.blocked_reason ? ` · <span class="warntxt">Sleep and Wake held: ${esc(e.blocked_reason)}</span>` : ""}</div>
+        ${log.length ? `<div class="list">${log.map((l) => `<div class="item"><span class="kind">${esc(l.kind)}</span><div class="grow">${esc(l.text)}</div><span class="muted nowrap">${esc(ago(l.time))}</span></div>`).join("")}</div>` : `<div class="empty">Nothing yet.</div>`}`,
+        esc(e.program || "Idle"));
   }
   _tilesHtml() {
     const f = this._state.fan;
@@ -399,22 +414,42 @@ class AirscapePanel extends HTMLElement {
     if (t) t.innerHTML = this._tilesHtml();
   }
 
-  _renderPrograms() {
-    const ch = this._state.choices;
-    return this._card("Sleep program", "Runs when the run mode is <b>Multi Speed</b> or <b>Constant</b> and the entity below has the state for the delay. Any run-mode change, safety stop or fan stop cancels it, and it never restarts the fan after a safety stop.",
+  _renderActionsTab() {
+    const ch = this._state.choices, e = this._state.engine || {};
+    const ww = this._val("wake_when") || "time";
+    const nextWake = e.next_wake ? new Date(e.next_wake).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+    const steps = (path) => (this._val(path) || []).map((x) => LABEL.presets[x.speed]?.replace(" speed", "")).join(" → ");
+    const wakeAt = ww === "time" ? (this._val("wake_time") || "").slice(0, 5) || "off"
+      : `${LABEL.wake_when[ww]}${Number(this._val("wake_offset")) ? ` ${Number(this._val("wake_offset")) > 0 ? "+" : ""}${this._val("wake_offset")} min` : ""}`;
+    const extra = ch.events.map((t) => {
+      const v = String(this._val(`actions_${t}`) || "");
+      return this._card(`Extra: ${LABEL.events[t] || t}`,
+        `Your own actions, run after Airscape's own steps when this happens. YAML, as in a script (in the script editor, ⋮ → Edit in YAML, then copy it here). Variables: <code>type</code>, <code>run_mode</code>, <code>previous</code>, <code>reason</code>, <code>speed</code>, <code>indoor</code>, <code>outdoor</code>. It's also fired as <code>airscape_event</code> (type <code>${esc(t)}</code>) for your own automations.`,
+        SROW("Actions", "", `<textarea rows="${Math.min(16, Math.max(4, v.split("\n").length + 1))}" data-k="actions_${t}" data-type="text" spellcheck="false" placeholder="- action: notify.parent_phones&#10;  data:&#10;    message: &quot;{{ reason }}&quot;">${esc(v)}</textarea>`,
+          this._err(`actions_${t}`), true),
+        v.trim() ? `<span class="badge on">set</span>` : `<span class="muted">none</span>`);
+    }).join("");
+    return this._card("Sleep (Multi Speed and Constant)", "Runs when the run mode is <b>Multi Speed</b> or <b>Constant</b> and the entity below has the state for the delay. Any run-mode change, safety stop or fan stop cancels it, and it never restarts the fan after a safety stop.",
       SROW("Start when this entity…", "E.g. your house mode.", this._combo("program_entity", { placeholder: "Pick an entity…" }), this._err("program_entity"))
       + SROW("…has this state", this._val("program_entity") ? `Now: <b>${esc(this._hass?.states?.[this._val("program_entity")]?.state ?? "?")}</b>` : "", this._text("program_state", "Sleep"), this._err("program_state"))
       + SROW("…for", "", this._num("program_delay", { min: 0, max: 240, unit: "min" }), this._err("program_delay"))
       + SROW("Also start when turned on late", "When the run mode is turned on while that state already holds (e.g. after going to bed).", this._bool("program_if_already", "Also start when turned on late"))
       + SROW("Multi Speed steps", "Each step's minutes count from the step before.", this._steps("multi_steps"), this._err("multi_steps"), true)
-      + SROW("Constant: only if the fan is off", "Off: Constant also changes a fan that is already running.", this._bool("constant_only_if_off", "Constant only if off")))
-    + this._card("Wake", "At this time the wake steps run, winding the fan down for the morning.",
-      SROW("Wake time", "Empty: no wake steps.", `<input type="time" step="60" data-k="wake_time" data-type="time" value="${esc((this._val("wake_time") || "").slice(0, 5))}">`, this._err("wake_time"))
+      + SROW("Constant: only if the fan is off", "Off: Constant also changes a fan that is already running.", this._bool("constant_only_if_off", "Constant only if off")),
+      `${esc(this._val("program_state") || "—")} +${esc(this._val("program_delay") ?? 0)} min · ${esc(steps("multi_steps"))}`)
+    + this._card("Wake", "The wake steps run then, winding the fan down for the morning.",
+      SROW("Wake at", "Dawn and sunrise use your Home Assistant location.", this._seg("wake_when", ch.wake_when, LABEL.wake_when))
+      + (ww === "time"
+        ? SROW("Time", "Empty: no wake steps.", `<input type="time" step="60" data-k="wake_time" data-type="time" value="${esc((this._val("wake_time") || "").slice(0, 5))}">`, this._err("wake_time"))
+        : SROW("Minutes before (−) or after (+)", nextWake ? `Next: <b>${esc(nextWake)}</b> (after saving)` : "E.g. −30 for half an hour before.", this._num("wake_offset", { min: -180, max: 180, unit: "min" }), this._err("wake_offset")))
       + SROW("Wake steps (Multi Speed)", "", this._steps("wake_multi_steps"), this._err("wake_multi_steps"), true)
       + SROW("Wake speed (Constant)", "", this._select("wake_constant", ch.presets, LABEL.presets))
-      + SROW("Only wind down a running fan", "Off: the wake steps also start a fan that is off (the start checks still apply).", this._bool("wake_only_if_running", "Only a running fan")))
+      + SROW("Only wind down a running fan", "Off: the wake steps also start a fan that is off (the start checks still apply).", this._bool("wake_only_if_running", "Only a running fan")),
+      `${esc(wakeAt)} · ${esc(steps("wake_multi_steps"))}`)
     + this._card("Starting by hand", "",
-      SROW("When the fan is started while the run mode is Off", "At the wall control or in Home Assistant.", this._select("manual_start", ch.manual_start, LABEL.manual_start)));
+      SROW("When the fan is started while the run mode is Off", "At the wall control or in Home Assistant.", this._select("manual_start", ch.manual_start, LABEL.manual_start)),
+      esc(LABEL.manual_start[this._val("manual_start")] || ""))
+    + extra;
   }
 
   _renderSafety() {
@@ -432,7 +467,7 @@ class AirscapePanel extends HTMLElement {
     + this._card("After the fan stops", "Whatever stopped it: the wall control, the timer, a safety stop.",
       SROW("When the fan has been off for", "", this._num("fan_stop_delay", { min: 0, max: 3600, unit: "s" }), this._err("fan_stop_delay"))
       + SROW("…set the run mode to Off", "The shades step on the Shades tab runs then too.", this._bool("fan_stop_run_mode_off", "Run mode Off")))
-    + this._card("Start checks", "A start from Home Assistant (the fan, the speed, programs, this page) is refused when these say no. A start at the wall with every window closed is stopped by the window stop.",
+    + this._card("Start checks", "A start from Home Assistant (the fan, the speed, Sleep and Wake, this page) is refused when these say no. A start at the wall with every window closed is stopped by the window stop.",
       SROW("Refuse when every window is closed", "", this._bool("guard_windows", "Windows check"))
       + SROW("Refuse unless this alarm panel…", "Optional.", this._combo("guard_alarm_entity", { domains: ["alarm_control_panel"], placeholder: "Pick an alarm panel…" }), this._err("guard_alarm_entity"))
       + (guard ? SROW("…is in one of these states", `Now: <b>${esc(this._hass?.states?.[guard]?.state ?? "?")}</b>`,
@@ -493,14 +528,6 @@ class AirscapePanel extends HTMLElement {
         `<div class="pair"><input data-k="${t}" data-type="text" value="${esc(this._val(t) || "")}" placeholder="Title"><input data-k="${m}" data-type="text" value="${esc(this._val(m) || "")}" placeholder="Message"></div>`,
         this._err(t) || this._err(m))).join("")
       + SROW("Close shades question: button", "", this._text("text_ask_button", "Close shades"), this._err("text_ask_button")));
-  }
-
-  _renderActions() {
-    const ev = this._state.choices.events;
-    return this._card("Extra actions", "Optional actions for what the settings don't cover, in YAML (as in a script; in the script editor use ⋮ → Edit in YAML and copy it here). They run after the integration's own steps. Variables: <code>type</code>, <code>run_mode</code>, <code>previous</code>, <code>reason</code>, <code>speed</code>, <code>indoor</code>, <code>outdoor</code>. Every event is also fired as <code>airscape_event</code> for your own automations.",
-      ev.map((t) => SROW(LABEL.events[t] || t, "",
-        `<textarea rows="${Math.min(14, Math.max(3, String(this._val(`actions_${t}`) || "").split("\n").length + 1))}" data-k="actions_${t}" data-type="text" spellcheck="false" placeholder="- action: notify.parent_phones&#10;  data:&#10;    message: &quot;{{ reason }}&quot;">${esc(this._val(`actions_${t}`) || "")}</textarea>`,
-        this._err(`actions_${t}`), true)).join(""));
   }
 
   _renderSettings() {
@@ -590,6 +617,18 @@ class AirscapePanel extends HTMLElement {
     if (act === "msg-x") { this._msg = null; this._render(); return; }
     if (act === "save") { this._save(); return; }
     if (act === "discard") { this._discard(); return; }
+    if (act === "fold") {
+      (this._openCards ||= new Set());
+      if (this._openCards.has(v)) this._openCards.delete(v); else this._openCards.add(v);
+      t.closest(".cfold")?.classList.toggle("shut", !this._openCards.has(v));
+      return;
+    }
+    if (act === "fold-all") {
+      (this._openCards ||= new Set());
+      for (const k of this._foldKeys || []) { if (v === "1") this._openCards.add(k); else this._openCards.delete(k); }
+      this._render();
+      return;
+    }
     if (act === "seg") { this._set(k, v, true); return; }
     if (act === "chip-x") {
       const d = this._comboDefs?.[k] || {};
@@ -692,6 +731,7 @@ const STYLE = `
     border-left: 4px solid var(--success-color, #4caf50); padding: 10px 12px; margin: 12px auto 0; max-width: 968px; border-radius: 6px; }
   .msg.err { border-left-color: var(--error-color, #f44336); }
   .msg .icon { margin-left: auto; }
+  .warntxt { color: var(--warning-color, #ff9800); }
   .errtxt { color: var(--error-color, #f44336) !important; font-size: 13px; margin-top: 2px; }
   .hc { background: var(--ha-card-background, var(--card-background-color)); border-radius: var(--ha-card-border-radius, 12px);
     box-shadow: var(--ha-card-box-shadow, none); border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color));
@@ -792,6 +832,16 @@ const STYLE = `
   .was { color: var(--secondary-text-color); text-decoration: line-through; }
   .okline { color: var(--success-color, #4caf50); }
   label.btn input[type=file] { display: none; }
+  .cfold > .fold-title { cursor: pointer; user-select: none; margin: 4px 16px; padding: 8px 0; flex-wrap: wrap; }
+  .cfold > .fold-title .ft { flex: none; }
+  .cfold > .fold-title .fsum { font-size: 13px; color: var(--secondary-text-color); display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
+  .cfold > .fold-title .chev { margin-left: auto; width: 10px; height: 10px; flex: none; margin-right: 6px; border-right: 2px solid var(--secondary-text-color);
+    border-bottom: 2px solid var(--secondary-text-color); transform: rotate(45deg); transition: transform .2s; }
+  .cfold.shut > .fold-title .chev { transform: rotate(-45deg); }
+  .cfold.shut > .fbody { display: none; }
+  .cfold.shut { padding-bottom: 4px; }
+  .foldbar { text-align: right; margin: 0 4px 8px; font-size: 13px; color: var(--secondary-text-color); }
+  .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--primary-color); cursor: pointer; }
   .foot { display: flex; gap: 16px; align-items: center; justify-content: center; margin: 24px 0 8px; font-size: 13px; }
   .foot a { text-decoration: none; }
   .ver { color: var(--secondary-text-color); }

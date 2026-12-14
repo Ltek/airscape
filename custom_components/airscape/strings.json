@@ -35,7 +35,7 @@
         "menu_options": {
           "settings": "Fan settings",
           "temperatures": "Temperatures",
-          "program": "Programs (Multi Speed, Constant, Wake)",
+          "program": "Actions (Multi Speed, Constant, Wake)",
           "safety": "Safety stops and start checks",
           "shades": "Shades",
           "alarm": "Alarm and bypass",
@@ -89,8 +89,8 @@
         }
       },
       "program": {
-        "title": "Programs",
-        "description": "What the run modes do. The sleep program starts when the entity below has the given state for the delay, while the run mode is Multi Speed or Constant. Steps use the speed presets; each step's minutes are counted from the step before. Any run-mode change, safety stop or fan stop cancels a program, and a program never restarts the fan after a safety stop.",
+        "title": "Actions",
+        "description": "What the run modes do. The sleep program starts when the entity below has the given state for the delay, while the run mode is Multi Speed or Constant. Steps use the speed presets; each step's minutes are counted from the step before. Any run-mode change, safety stop or fan stop cancels them, and they never restarts the fan after a safety stop.",
         "data": {
           "program_entity": "Start when this entity…",
           "program_state": "…has this state",
@@ -98,17 +98,20 @@
           "program_if_already": "Also start when the run mode is turned on while that state already holds",
           "multi_steps": "Multi Speed steps",
           "constant_only_if_off": "Constant: only set the speed if the fan is off",
-          "wake_time": "Wake time",
+          "wake_time": "Wake time (when Wake at is A time)",
           "wake_multi_steps": "Wake steps (Multi Speed)",
           "wake_constant": "Wake speed (Constant)",
           "manual_start": "When the fan is started while the run mode is Off",
-          "wake_only_if_running": "Wake: only wind down a fan that is running"
+          "wake_only_if_running": "Wake: only wind down a fan that is running",
+          "wake_when": "Wake at",
+          "wake_offset": "Wake: minutes before (−) or after (+)"
         },
         "data_description": {
           "program_entity": "E.g. your house mode, state Sleep.",
-          "wake_time": "Optional. At this time the wake steps run.",
+          "wake_time": "At this time the wake steps run.",
           "manual_start": "Set the run mode to Constant (then the run-mode-on actions run), or do nothing.",
-          "wake_only_if_running": "Off: at the wake time the wake steps also start a fan that is off (the start checks still apply)."
+          "wake_only_if_running": "Off: at the wake time the wake steps also start a fan that is off (the start checks still apply).",
+          "wake_offset": "For dawn or sunrise, e.g. -30 for half an hour before. Uses your Home Assistant location."
         }
       },
       "safety": {
@@ -393,6 +396,13 @@
         "armed_night": "Armed night",
         "armed_vacation": "Armed vacation",
         "armed_custom_bypass": "Armed custom bypass"
+      }
+    },
+    "wake_when": {
+      "options": {
+        "time": "A time",
+        "dawn": "Dawn",
+        "sunrise": "Sunrise"
       }
     }
   }
