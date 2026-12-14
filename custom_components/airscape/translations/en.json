@@ -175,7 +175,7 @@
         "data": {
           "notify_targets": "Send notifications to",
           "notify_safety": "Notify on a safety stop",
-          "notify_bypass": "Notify when a bypass switch is turned on or restored",
+          "notify_bypass": "Notify for the run-mode bypass switches",
           "notify_blocked": "Notify when a start is refused",
           "text_safety_title": "Safety stop: title",
           "text_safety": "Safety stop: message",
@@ -187,7 +187,8 @@
           "text_bypass_restored": "Bypass restored: message",
           "text_ask_title": "Close shades question: title",
           "text_ask": "Close shades question: message",
-          "text_ask_button": "Close shades question: button"
+          "text_ask_button": "Close shades question: button",
+          "notify_bypass_fan": "Notify for the run-mode-or-fan bypass switches"
         },
         "data_description": {
           "notify_targets": "Notify actions, e.g. notify.parent_phones. Used for these messages and the close-shades question."

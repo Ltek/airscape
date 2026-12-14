@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 DOMAIN = "airscape"
-VERSION = "2026.12.14.2"
+VERSION = "2026.12.14.3"
 
 EVENT = "airscape_event"
 
@@ -111,6 +111,7 @@ CONF_BYPASS_FAN = "bypass_fan"
 CONF_NOTIFY_TARGETS = "notify_targets"
 CONF_NOTIFY_SAFETY = "notify_safety"
 CONF_NOTIFY_BYPASS = "notify_bypass"
+CONF_NOTIFY_BYPASS_FAN = "notify_bypass_fan"
 CONF_NOTIFY_BLOCKED = "notify_blocked"
 # Texts. Placeholders: {reason} {run_mode} {entity}
 CONF_TEXT_SAFETY_TITLE = "text_safety_title"
@@ -212,6 +213,7 @@ DEFAULTS: dict[str, Any] = {
     CONF_NOTIFY_TARGETS: [],
     CONF_NOTIFY_SAFETY: True,
     CONF_NOTIFY_BYPASS: True,
+    CONF_NOTIFY_BYPASS_FAN: True,
     CONF_NOTIFY_BLOCKED: True,
     **TEXT_DEFAULTS,
     **{f"{ACTION_PREFIX}{t}": [] for t in EVENT_TYPES},

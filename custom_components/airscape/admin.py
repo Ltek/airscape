@@ -163,6 +163,7 @@ VALIDATORS: dict[str, Any] = {
     "notify_targets": vol.All(vol.Any(None, [cv.string]), lambda v: v or []),
     "notify_safety": cv.boolean,
     "notify_bypass": cv.boolean,
+    "notify_bypass_fan": cv.boolean,
     "notify_blocked": cv.boolean,
     **{k: vol.Any(None, cv.string) for k in TEXT_DEFAULTS},
 }
@@ -226,7 +227,7 @@ async def async_setup_admin(hass: HomeAssistant) -> None:
     """Register the websocket commands, the files and the panel (once)."""
     data = hass.data.setdefault(f"{DOMAIN}_admin", {})
     if not data.get("commands"):
-        for command in (ws_state, ws_save, ws_command, ws_import):
+        for command in (ws_state, ws_save, ws_command, ws_import, ws_export, ws_import_settings):
             websocket_api.async_register_command(hass, command)
         data["commands"] = True
     if not data.get("static"):
@@ -486,3 +487,135 @@ async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnect
             continue
         copied.append(key)
     connection.send_result(msg["id"], {"copied": copied, "errors": errors})
+
+
+# ----------------------------------------------------------------------------- export / import
+EXPORT_KEY = "airscape_settings"
+EXPORT_VERSION = 1
+PRESET_SCHEMA = vol.Schema({vol.In(list(SPEED_PRESETS)): _num(1, 10)})
+
+
+def _effective(entry) -> dict[str, Any]:
+    """The entry's options with every default filled in (what the engine uses)."""
+    out = {k: entry.options.get(k, v) for k, v in DEFAULTS.items()}
+    out.setdefault(CONF_SIDEBAR, entry.options.get(CONF_SIDEBAR, DEFAULTS[CONF_SIDEBAR]))
+    return out
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/admin/export", vol.Required("entry_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    """Every setting and the speed presets as YAML. The alarm code is left out."""
+    try:
+        entry = _entry(hass, msg["entry_id"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "not_found", str(err))
+        return
+    options = _effective(entry)
+    options.pop(CONF_ALARM_CODE, None)
+    engine = entry.runtime_data.engine
+    data = {
+        EXPORT_KEY: EXPORT_VERSION,
+        "integration_version": VERSION,
+        "fan": entry.title,
+        "options": options,
+        "presets": {k: int(v) for k, v in engine.presets.items()},
+    }
+    text = (
+        "# Airscape (Ltek) settings. Import on the Airscape page: Settings → Export and import.\n"
+        "# The alarm code is not included.\n" + yaml_util.dump(data)
+    )
+    connection.send_result(msg["id"], {"text": text, "filename": "airscape-settings.yaml"})
+
+
+def _parse_import(text: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(options, presets) from an exported file, or from a plain mapping of settings."""
+    try:
+        data = yaml_util.parse_yaml(text)
+    except HomeAssistantError as err:
+        raise ValueError(f"Not a valid YAML or JSON file: {err}") from err
+    if not isinstance(data, dict):
+        raise ValueError("Expected the settings as a mapping (key: value)")
+    if EXPORT_KEY in data or "options" in data:
+        options, presets = data.get("options") or {}, data.get("presets") or {}
+    else:
+        options, presets = data, data.pop("presets", None) or {}
+    if not isinstance(options, dict) or not isinstance(presets, dict):
+        raise ValueError("options and presets must be mappings")
+    return dict(options), dict(presets)
+
+
+def _short(value: Any) -> str:
+    text = value if isinstance(value, str) else yaml_util.dump(value).strip() if value not in (None, [], {}) else ""
+    text = " ".join(str(text).split())
+    return text if len(text) <= 160 else text[:157] + "…"
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/admin/import_settings",
+        vol.Required("entry_id"): str,
+        vol.Required("text"): str,
+        vol.Optional("apply", default=False): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_import_settings(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Check a settings file and list what it changes; with apply, save it (all or nothing).
+
+    Settings not in the file stay as they are. Unknown settings are skipped and listed.
+    """
+    try:
+        entry = _entry(hass, msg["entry_id"])
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "not_found", str(err))
+        return
+    try:
+        incoming, presets = _parse_import(msg["text"])
+    except ValueError as err:
+        connection.send_result(msg["id"], {"applied": False, "error": str(err), "changes": [],
+                                           "errors": {}, "skipped": []})
+        return
+    known = set(VALIDATORS) | set(ACTION_KEYS)
+    skipped = sorted(k for k in incoming if k not in known)
+    incoming = {k: v for k, v in incoming.items() if k in known}
+    options, errors = await async_validate(hass, dict(entry.options), incoming)
+    try:
+        presets = PRESET_SCHEMA(presets)
+    except vol.Invalid as err:
+        errors["presets"] = str(err)
+        presets = {}
+    before = _effective(entry)
+    changes = []
+    for key in sorted(incoming):
+        if key in errors:
+            continue
+        old, new = before.get(key), options.get(key)
+        if key == CONF_ALARM_CODE:
+            if new != entry.options.get(CONF_ALARM_CODE):
+                changes.append({"key": key, "before": "(hidden)", "after": "(new code)"})
+            continue
+        if old != new:
+            changes.append({"key": key, "before": _short(old), "after": _short(new)})
+    engine = entry.runtime_data.engine
+    for key, value in sorted(presets.items()):
+        if int(engine.presets.get(key, 0)) != value:
+            changes.append({"key": key, "before": str(int(engine.presets.get(key, 0))), "after": str(value)})
+    applied = False
+    if msg["apply"] and not errors:
+        for key, value in presets.items():
+            engine.set_preset(key, float(value))
+        if options != dict(entry.options):
+            hass.config_entries.async_update_entry(entry, options=options)
+        engine.record("settings", f"Imported settings: {len(changes)} change(s)")
+        applied = True
+    connection.send_result(
+        msg["id"],
+        {"applied": applied, "changes": changes, "errors": errors, "skipped": skipped, "error": None},
+    )

@@ -151,3 +151,64 @@ async def test_not_for_non_admins(hass: HomeAssistant, setup, hass_ws_client, ha
     await client.send_json_auto_id({"type": "airscape/admin/state"})
     res = await client.receive_json()
     assert not res["success"] and res["error"]["code"] == "unauthorized"
+
+
+async def test_export_then_import_round_trip(hass, setup, hass_ws_client) -> None:
+    await _ws(hass_ws_client, hass, {"type": "airscape/admin/save", "entry_id": setup.entry_id,
+                                     "options": {"too_warm_delay": 9, "alarm_code": "1111",
+                                                 "open_shades": [{"entity": "cover.k", "position": 30}]}})
+    res = await _ws(hass_ws_client, hass, {"type": "airscape/admin/export", "entry_id": setup.entry_id})
+    text = res["result"]["text"]
+    assert "1111" not in text and "alarm_code" not in text
+    assert "too_warm_delay: 9" in text
+    # Change things, then import the file back: it lists the changes, then restores them.
+    await _ws(hass_ws_client, hass, {"type": "airscape/admin/save", "entry_id": setup.entry_id,
+                                     "options": {"too_warm_delay": 2, "open_shades": []}})
+    msg = {"type": "airscape/admin/import_settings", "entry_id": setup.entry_id, "text": text}
+    preview = (await _ws(hass_ws_client, hass, msg))["result"]
+    assert preview["applied"] is False
+    assert {c["key"] for c in preview["changes"]} == {"too_warm_delay", "open_shades"}
+    assert setup.options["too_warm_delay"] == 2
+    done = (await _ws(hass_ws_client, hass, {**msg, "apply": True}))["result"]
+    await hass.async_block_till_done()
+    assert done["applied"] is True
+    assert setup.options["too_warm_delay"] == 9
+    assert setup.options["open_shades"] == [{"entity": "cover.k", "position": 30}]
+    assert setup.options["alarm_code"] == "1111"  # not in the file: kept
+
+
+async def test_import_refuses_a_bad_file_whole(hass, setup, hass_ws_client) -> None:
+    text = "options:\n  too_warm_delay: 7\n  windows_delay: 9999\n  old_thing: 1\npresets:\n  low_speed: 3\n"
+    res = (await _ws(hass_ws_client, hass, {"type": "airscape/admin/import_settings",
+                                            "entry_id": setup.entry_id, "text": text, "apply": True}))["result"]
+    assert res["applied"] is False
+    assert set(res["errors"]) == {"windows_delay"}
+    assert res["skipped"] == ["old_thing"]
+    assert setup.options.get("too_warm_delay") is None
+    bad = (await _ws(hass_ws_client, hass, {"type": "airscape/admin/import_settings",
+                                            "entry_id": setup.entry_id, "text": "- just\n- a list"}))["result"]
+    assert bad["error"]
+
+
+async def test_the_users_migration_file_imports(hass, setup, hass_ws_client) -> None:
+    """The file made for the user's house (kept next to the repo) is valid and complete."""
+    import pathlib
+
+    import pytest
+
+    path = pathlib.Path("/shared/user/code/__config/airscape-migration/airscape-settings.yaml")
+    if not path.exists():
+        pytest.skip("migration file not here")
+    for entity in ("input_select.house_mode", "input_boolean.bypass_alarm_zones"):
+        hass.states.async_set(entity, "off")
+    res = (await _ws(hass_ws_client, hass, {"type": "airscape/admin/import_settings",
+                                            "entry_id": setup.entry_id, "text": path.read_text(),
+                                            "apply": True}))["result"]
+    assert res["errors"] == {} and res["skipped"] == [], res
+    assert res["applied"]
+    await hass.async_block_till_done()
+    o = setup.options
+    assert o["program_entity"] == "input_select.house_mode"
+    assert o["actions_run_mode_on"][-1]["action"] == "notify.parent_phones"
+    assert len(o["close_shades"]) == 5
+    assert hass.states.get("number.airscape_3400_whf_low_speed").state == "2.0"

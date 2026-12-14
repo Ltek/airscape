@@ -1,5 +1,12 @@
 # Changelog
 
+## v2026.12.14.3
+
+- **Export and import** (Airscape page → Settings): download every setting and the speed presets as a YAML file
+  (the alarm code is left out), and import one. Importing lists every change before anything is saved; settings not
+  in the file stay as they are; one bad value refuses the whole file; unknown settings are skipped and listed.
+- Bypass notifications can be turned on or off for each bypass list.
+
 ## v2026.12.14.2
 
 - **Airscape page**: every setting on its own tab (Programs, Safety, Temperatures, Shades, Alarm & Bypass,

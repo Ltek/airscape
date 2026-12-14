@@ -111,6 +111,7 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 | **Notifications** | Targets you choose; which ones are sent; every text, with `{reason}`, `{run_mode}`, `{entity}` |
 | **Extra actions** | One action list per event, with the event's values as variables |
 | **Activity** | The last 50 things it did; Last stop with its reason; the program and its next step |
+| **Export and import** | Every setting and the presets in one YAML file; an import shows its changes before saving |
 | **Diagnostics** | One download with the fan's status and the integration's state; addresses and the alarm code removed |
 
 ---
@@ -204,7 +205,7 @@ once, and a program that is running carries on. To change the fan's address, use
 | **Alarm & Bypass** | How to disarm; bypass switches to keep on |
 | **Notifications** | Where they go, which are sent, and every text |
 | **Extra Actions** | Your own actions for each event, in YAML |
-| **Settings** | The fan's connection, the sidebar, and copying values from old helpers |
+| **Settings** | The fan's connection, the sidebar, copying values from old helpers, and **export and import** of every setting |
 
 The same settings are also in the integration's options flow, grouped as below.
 

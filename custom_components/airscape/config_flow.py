@@ -53,6 +53,7 @@ from .const import (
     CONF_MULTI_STEPS,
     CONF_NOTIFY_BLOCKED,
     CONF_NOTIFY_BYPASS,
+    CONF_NOTIFY_BYPASS_FAN,
     CONF_NOTIFY_SAFETY,
     CONF_NOTIFY_TARGETS,
     CONF_OPEN_SHADES,
@@ -423,6 +424,7 @@ class AirscapeOptionsFlow(OptionsFlow):
             CONF_NOTIFY_TARGETS,
             CONF_NOTIFY_SAFETY,
             CONF_NOTIFY_BYPASS,
+            CONF_NOTIFY_BYPASS_FAN,
             CONF_NOTIFY_BLOCKED,
             *TEXT_DEFAULTS,
         ]
@@ -441,6 +443,7 @@ class AirscapeOptionsFlow(OptionsFlow):
                 ),
                 self._req(CONF_NOTIFY_SAFETY): selector.BooleanSelector(),
                 self._req(CONF_NOTIFY_BYPASS): selector.BooleanSelector(),
+                self._req(CONF_NOTIFY_BYPASS_FAN): selector.BooleanSelector(),
                 self._req(CONF_NOTIFY_BLOCKED): selector.BooleanSelector(),
                 **{self._req(key): selector.TextSelector() for key in TEXT_DEFAULTS},
             },

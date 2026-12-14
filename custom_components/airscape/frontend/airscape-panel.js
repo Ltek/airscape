@@ -485,7 +485,8 @@ class AirscapePanel extends HTMLElement {
     return this._card("Where and which", "",
       SROW("Send to", "Notify actions, e.g. notify.parent_phones.", this._combo("notify_targets", { kind: "notify", multi: true, placeholder: "notify.…" }), this._err("notify_targets"))
       + SROW("Safety stops", "", this._bool("notify_safety", "Safety stops"))
-      + SROW("Bypass turned on or restored", "", this._bool("notify_bypass", "Bypass"))
+      + SROW("Bypass turned on or restored: run-mode switches", "The switches kept on while the run mode isn't Off.", this._bool("notify_bypass", "Bypass"))
+      + SROW("Bypass turned on or restored: run-mode-or-fan switches", "The switches kept on while the run mode isn't Off or the fan runs.", this._bool("notify_bypass_fan", "Bypass (fan)"))
       + SROW("Starts refused", "", this._bool("notify_blocked", "Starts refused")))
     + this._card("Texts", "<code>{reason}</code>, <code>{run_mode}</code> and <code>{entity}</code> are filled in. Empty: back to the default.",
       TEXTS.map(([t, m, label]) => SROW(label, "",
@@ -517,7 +518,56 @@ class AirscapePanel extends HTMLElement {
       + SROW("Show in the sidebar", "This page is always under the integration's Configure.", this._bool("sidebar", "Sidebar")))
     + this._card("Copy values from other entities", "Copies the current value of entities you pick (e.g. old input_select / input_number helpers) into the run mode and presets, once.",
       imp("run_mode", "Run mode from") + st.choices.speed_presets.map((k) => imp(k, `${LABEL.presets[k.replace("_speed", "")]} from`)).join("")
-      + `<div class="srow"><div></div><div class="sctl"><button class="btn accent" data-act="imp-go" ${Object.values(this._import).some(Boolean) ? "" : "disabled"}>Copy now</button></div></div>`);
+      + `<div class="srow"><div></div><div class="sctl"><button class="btn accent" data-act="imp-go" ${Object.values(this._import).some(Boolean) ? "" : "disabled"}>Copy now</button></div></div>`)
+    + this._renderPorting();
+  }
+
+  _renderPorting() {
+    const p = this._port || {};
+    const res = p.result;
+    let out = "";
+    if (res?.error) out = `<div class="errtxt pad0">${esc(res.error)}</div>`;
+    else if (res) {
+      const errs = Object.entries(res.errors || {});
+      out = `<div class="port">
+        ${res.applied ? `<div class="okline">Imported ${res.changes.length} change(s).</div>` : ""}
+        ${errs.length ? `<div class="errtxt">Can't import: ${errs.length} setting(s) aren't valid. Nothing was changed.</div>
+          <div class="list">${errs.map(([k, m]) => `<div class="item"><code>${esc(k)}</code><div class="grow errtxt">${esc(m)}</div></div>`).join("")}</div>` : ""}
+        ${!res.applied && res.changes.length ? `<div class="muted">This file changes ${res.changes.length} setting(s); the others stay as they are:</div>
+          <div class="list">${res.changes.map((c) => `<div class="item"><code>${esc(c.key)}</code><div class="grow"><span class="was">${esc(c.before || "—")}</span> → <b>${esc(c.after || "—")}</b></div></div>`).join("")}</div>` : ""}
+        ${!res.applied && !res.changes.length && !errs.length ? `<div class="muted">The file matches your settings: nothing to change.</div>` : ""}
+        ${res.skipped?.length ? `<div class="muted">Skipped (not settings of this version): ${res.skipped.map((k) => `<code>${esc(k)}</code>`).join(" ")}</div>` : ""}
+        ${!res.applied && res.changes.length && !errs.length ? `<div class="row-btns"><button class="btn accent" data-act="port-apply">Import ${res.changes.length} change(s)</button><button class="btn" data-act="port-cancel">Cancel</button></div>` : ""}
+      </div>`;
+    }
+    return this._card("Export and import", "Export saves every setting and the speed presets to a file (the alarm code is left out). Import a file to set them here: you see what it changes before anything is saved, and settings not in the file stay as they are.",
+      SROW("Export", "", `<button class="btn" data-act="port-export"><ha-icon icon="mdi:download"></ha-icon> Download settings</button>`)
+      + SROW("Import", "A file exported here, or written by hand (YAML or JSON).",
+        `<div class="row-btns"><label class="btn"><ha-icon icon="mdi:upload"></ha-icon> Choose a file<input type="file" accept=".yaml,.yml,.json,.txt" data-port-file hidden></label>
+          <button class="btn" data-act="port-paste">${p.paste ? "Hide" : "Or paste it"}</button></div>
+         ${p.paste ? `<textarea rows="10" data-port-text spellcheck="false" placeholder="airscape_settings: 1&#10;options:&#10;  too_warm_delay: 5">${esc(p.text || "")}</textarea>
+           <div class="row-btns"><button class="btn" data-act="port-check" ${p.text ? "" : "disabled"}>Check</button></div>` : ""}
+         ${p.name ? `<div class="muted">${esc(p.name)}</div>` : ""}${out}`, "", true));
+  }
+
+  async _portCheck(apply = false) {
+    const p = this._port || {};
+    try {
+      const res = await this._ws({ type: `${DOMAIN}/admin/import_settings`, entry_id: this._entryId, text: p.text || "", apply });
+      this._port = { ...p, result: res };
+      if (res.applied) { this._draft = null; this._msg = { text: `Imported ${res.changes.length} change(s).` }; await this._reload(); return; }
+    } catch (err) { this._port = { ...p, result: { error: err?.message || String(err) } }; }
+    this._render();
+  }
+
+  async _portExport() {
+    try {
+      const res = await this._ws({ type: `${DOMAIN}/admin/export`, entry_id: this._entryId });
+      const url = URL.createObjectURL(new Blob([res.text], { type: "text/yaml" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = res.filename; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (err) { this._msg = { err: true, text: err?.message || String(err) }; this._render(); }
   }
 
   // ------------------------------------------------------------------ events
@@ -556,6 +606,11 @@ class AirscapePanel extends HTMLElement {
     if (act === "cmd") { this._cmd(v); return; }
     if (act === "imp-x") { delete this._import[v]; this._render(); return; }
     if (act === "imp-go") { this._doImport(); return; }
+    if (act === "port-export") { this._portExport(); return; }
+    if (act === "port-paste") { this._port = { ...(this._port || {}), paste: !this._port?.paste }; this._render(); return; }
+    if (act === "port-check") { this._portCheck(false); return; }
+    if (act === "port-apply") { this._portCheck(true); return; }
+    if (act === "port-cancel") { this._port = null; this._render(); return; }
   }
 
   async _doImport() {
@@ -578,6 +633,11 @@ class AirscapePanel extends HTMLElement {
 
   _onInput(e) {
     const t = e.target;
+    if (t.hasAttribute?.("data-port-text")) {
+      this._port = { ...(this._port || {}), text: t.value, name: "", result: null };
+      const b = this._root.querySelector('[data-act="port-check"]'); if (b) b.disabled = !t.value;
+      return;
+    }
     if (t.dataset.q) { this._q[t.dataset.q] = t.value; this._open = t.dataset.q; this._renderCombo(t.dataset.q); return; }
     if (t.dataset.k && ["text", "num", "code"].includes(t.dataset.type)) {
       this._set(t.dataset.k, this._read(t));
@@ -587,6 +647,12 @@ class AirscapePanel extends HTMLElement {
 
   _onChange(e) {
     const t = e.target;
+    if (t.hasAttribute?.("data-port-file")) {
+      const f = t.files?.[0];
+      if (!f) return;
+      f.text().then((text) => { this._port = { ...(this._port || {}), text, name: f.name, result: null }; this._portCheck(false); });
+      return;
+    }
     if (t.dataset.actChange === "fan") { this._entryId = t.value; this._draft = null; this._errors = {}; this._reload(); return; }
     if (t.dataset.preset) { if (t.value !== "") this._cmd("preset", Number(t.value), t.dataset.preset); return; }
     if (t.dataset.safety) { this._cmd("safety", t.checked, t.dataset.safety); return; }
@@ -720,6 +786,12 @@ const STYLE = `
   .savebar.on { display: flex; align-items: center; gap: 8px; position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
     width: min(940px, calc(100% - 32px)); box-sizing: border-box; padding: 10px 14px; border-radius: 10px; z-index: 6;
     background: var(--card-background-color); border: 1px solid var(--primary-color); box-shadow: 0 6px 20px rgba(0,0,0,.3); }
+  .port { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .port .list { margin: 0; }
+  .port code { flex: none; }
+  .was { color: var(--secondary-text-color); text-decoration: line-through; }
+  .okline { color: var(--success-color, #4caf50); }
+  label.btn input[type=file] { display: none; }
   .foot { display: flex; gap: 16px; align-items: center; justify-content: center; margin: 24px 0 8px; font-size: 13px; }
   .foot a { text-decoration: none; }
   .ver { color: var(--secondary-text-color); }

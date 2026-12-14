@@ -77,6 +77,7 @@ from .const import (
     CONF_MULTI_STEPS,
     CONF_NOTIFY_BLOCKED,
     CONF_NOTIFY_BYPASS,
+    CONF_NOTIFY_BYPASS_FAN,
     CONF_NOTIFY_SAFETY,
     CONF_NOTIFY_TARGETS,
     CONF_OPEN_SHADES,
@@ -932,6 +933,12 @@ class AirscapeEngine:
             wanted += by_fan
         return list(dict.fromkeys(wanted))
 
+    def _notify_for(self, entity_id: str) -> bool:
+        """Notify for this bypass switch? Each list has its own setting."""
+        if entity_id in (self.opt(CONF_BYPASS_RUN_MODE) or []):
+            return bool(self.opt(CONF_NOTIFY_BYPASS))
+        return bool(self.opt(CONF_NOTIFY_BYPASS_FAN))
+
     async def _keep_bypass_on(self) -> None:
         for entity_id in self._bypass_entities():
             state = self.hass.states.get(entity_id)
@@ -939,7 +946,7 @@ class AirscapeEngine:
                 domain = entity_id.split(".", 1)[0]
                 await self._call(domain, "turn_on", {"entity_id": entity_id})
                 self.record("bypass", f"Turned on {entity_id}")
-                if self.opt(CONF_NOTIFY_BYPASS):
+                if self._notify_for(entity_id):
                     name = _name(self.hass, entity_id)
                     await self.async_notify(
                         self.text(CONF_TEXT_BYPASS_ON_TITLE, entity=name),
@@ -952,7 +959,7 @@ class AirscapeEngine:
         domain = entity_id.split(".", 1)[0]
         await self._call(domain, "turn_on", {"entity_id": entity_id})
         self.record("bypass", f"Turned {entity_id} back on")
-        if self.opt(CONF_NOTIFY_BYPASS):
+        if self._notify_for(entity_id):
             name = _name(self.hass, entity_id)
             await self.async_notify(
                 self.text(CONF_TEXT_BYPASS_RESTORED_TITLE, entity=name),
