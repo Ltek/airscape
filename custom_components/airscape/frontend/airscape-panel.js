@@ -346,9 +346,9 @@ class AirscapePanel extends HTMLElement {
   }
 
   /** A section that folds. All start closed; what's opened stays open on redraws; one with an error opens itself. */
-  _fold(title, inner, summary = "") {
-    // The Overview tab is a status page: its sections are always open, with no fold.
-    if (this._tab === "overview") return `<div class="hc fold"><h2 class="fold-title"><span class="ft">${title}</span>${summary ? `<span class="fsum">${summary}</span>` : ""}</h2>${inner}</div>`;
+  _fold(title, inner, summary = "", fixed = this._tab === "overview") {
+    // The Overview tab is a status page: its sections are always open (except the History Log, passed fixed=false).
+    if (fixed) return `<div class="hc fold"><h2 class="fold-title"><span class="ft">${title}</span>${summary ? `<span class="fsum">${summary}</span>` : ""}</h2>${inner}</div>`;
     const key = `${this._tab}:${title.replace(/<[^>]*>/g, "")}`;
     (this._foldKeys ||= []).push(key);
     const open = this._openCards?.has(key) || inner.includes('class="errtxt');
@@ -398,11 +398,11 @@ class AirscapePanel extends HTMLElement {
           ${tile("mdi:window-open-variant", "Windows open", e.windows_open == null ? "unknown" : e.windows_open ? "Yes" : "All closed")}
         </div>
         ${!(e.windows || []).length ? `<div class="fold-intro muted">No window sensors chosen yet: the window stop and start check are off. Set them on the <a href="#" data-act="tab" data-v="safety">Safety</a> tab.</div>` : ""}`,
-        `${temp(e.indoor)} in · ${temp(e.outdoor)} out · windows ${e.windows_open == null ? "?" : e.windows_open ? "open" : "closed"}`)
-      + this._fold("Activity", `
+        "")
+      + this._fold("History Log", `
         <div class="fold-intro">Running: <b>${esc(e.program || "Idle")}</b>${e.last_stop ? ` · Last stop: <b>${esc(e.last_stop.reason)}</b> (${esc(ago(e.last_stop.time))})` : ""}${e.blocked_reason ? ` · <span class="warntxt">Sleep and Wake held: ${esc(e.blocked_reason)}</span>` : ""}</div>
         ${log.length ? `<div class="list">${log.map((l) => `<div class="item"><span class="kind">${esc(l.kind)}</span><div class="grow">${esc(l.text)}</div><span class="muted nowrap">${esc(ago(l.time))}</span></div>`).join("")}</div>` : `<div class="empty">Nothing yet.</div>`}`,
-        esc(e.program || "Idle"));
+        `${esc(e.program || "Idle")}${e.last_stop ? ` · last stop: ${esc(e.last_stop.reason)}` : ""}`, false);
   }
   _tilesHtml() {
     const f = this._state.fan;
