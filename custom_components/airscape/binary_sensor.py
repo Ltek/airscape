@@ -1,47 +1,61 @@
-"""Platform for AirScpae Fan Binary Sensor."""
+"""Binary sensor platform for the Airscape integration."""
 
-import logging
+from __future__ import annotations
 
 from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import AirscapeDeviceEntity
-from .const import BINARYSENSOR_ENTITY
+from . import AirscapeConfigEntry
+from .entity import AirscapeEntity
 
-_LOGGER = logging.getLogger(__name__)
-PLATFORM = "binary_sensor"
+PARALLEL_UPDATES = 0
+
+BINARY_SENSORS: tuple[BinarySensorEntityDescription, ...] = (
+    # Same key as the original integration ("Door Moving").
+    BinarySensorEntityDescription(
+        key="doorinprocess",
+        translation_key="door_moving",
+        device_class=BinarySensorDeviceClass.MOVING,
+        entity_registry_enabled_default=False,
+    ),
+    # The controller's two interlock inputs. Off by default: turn them on to see whether
+    # anything is wired to them on your fan.
+    BinarySensorEntityDescription(
+        key="interlock1",
+        translation_key="interlock_1",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+    BinarySensorEntityDescription(
+        key="interlock2",
+        translation_key="interlock_2",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+    ),
+)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: AirscapeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Handle creation of entity."""
-
-    buttons = [
-        AirscapeBinarySensor(config_entry, BINARYSENSOR_ENTITY[binary_sensor])
-        for binary_sensor in BINARYSENSOR_ENTITY
-    ]
-    async_add_entities(buttons, False)
+    """Add the binary sensors."""
+    async_add_entities(
+        AirscapeBinarySensor(entry.runtime_data, d) for d in BINARY_SENSORS
+    )
 
 
-class AirscapeBinarySensor(BinarySensorEntity, AirscapeDeviceEntity):
-    """Implementation of Airscape Whole House Fan Sensor."""
-
-    def __init__(
-        self, entry: ConfigEntry, entity_description: BinarySensorEntityDescription
-    ) -> None:
-        """Initilize an AirScape Binary Sensor."""
-        super().__init__(entry, entity_description)
+class AirscapeBinarySensor(AirscapeEntity, BinarySensorEntity):
+    """A yes/no value from the fan's status."""
 
     @property
-    def is_on(self) -> bool:
-        """Return the statof of the Damper Doors."""
-        return bool(self._coordinator.data["doorinprocess"])
+    def is_on(self) -> bool | None:
+        value = self.data.get(self.entity_description.key)
+        return None if value is None else bool(value)

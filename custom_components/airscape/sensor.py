@@ -1,46 +1,190 @@
-"""Platform for AirScape Fan Sensors."""
+"""Sensor platform for the Airscape integration."""
 
-import logging
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorEntityDescription
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.components.sensor import (
+    RestoreSensor,
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import (
+    EntityCategory,
+    UnitOfEnergy,
+    UnitOfPower,
+    UnitOfTemperature,
+    UnitOfTime,
+    UnitOfVolumeFlowRate,
+)
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
-from . import AirscapeDeviceEntity
-from .const import SENSOR_ENTITY
+from . import AirscapeConfigEntry
+from .entity import AirscapeEntity
 
-_LOGGER = logging.getLogger(__name__)
-PLATFORM = "sensor"
+PARALLEL_UPDATES = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class AirscapeSensorDescription(SensorEntityDescription):
+    """A sensor read straight from the fan's status."""
+
+    value: Callable[[dict[str, Any]], Any]
+
+
+def _temp(key: str, translation_key: str, enabled: bool = True) -> AirscapeSensorDescription:
+    return AirscapeSensorDescription(
+        key=key,
+        translation_key=translation_key,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.FAHRENHEIT,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_registry_enabled_default=enabled,
+        value=lambda d, k=key: d.get(k),
+    )
+
+
+# Keys are the ones the original integration used, so unique IDs (and entity IDs) stay.
+SENSORS: tuple[AirscapeSensorDescription, ...] = (
+    _temp("attic", "attic_temperature"),
+    _temp("inside", "inside_temperature", enabled=False),
+    _temp("oa", "outside_temperature", enabled=False),
+    AirscapeSensorDescription(
+        key="cfm",
+        translation_key="cfm",
+        native_unit_of_measurement=UnitOfVolumeFlowRate.CUBIC_FEET_PER_MINUTE,
+        device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda d: d.get("cfm"),
+    ),
+    AirscapeSensorDescription(
+        key="power",
+        translation_key="power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        state_class=SensorStateClass.MEASUREMENT,
+        value=lambda d: d.get("power"),
+    ),
+    AirscapeSensorDescription(
+        key="timeremaining",
+        translation_key="timer",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value=lambda d: d.get("timeremaining"),
+    ),
+    AirscapeSensorDescription(
+        key="setpoint",
+        translation_key="setpoint",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value=lambda d: d.get("setpoint"),
+    ),
+)
+
+TIMER_ENDS = SensorEntityDescription(
+    key="timer_ends",
+    translation_key="timer_ends",
+    device_class=SensorDeviceClass.TIMESTAMP,
+)
+ENERGY = SensorEntityDescription(
+    key="energy",
+    translation_key="energy",
+    device_class=SensorDeviceClass.ENERGY,
+    native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+    state_class=SensorStateClass.TOTAL_INCREASING,
+    suggested_display_precision=2,
+)
+
+# A power reading older than this is not stretched across the gap (HA restart, fan offline).
+MAX_ENERGY_GAP = timedelta(minutes=5)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: AirscapeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Handle creation of entity."""
-
-    sensors = [
-        AirscapeSensor(config_entry, SENSOR_ENTITY[sensor]) for sensor in SENSOR_ENTITY
+    """Add the sensors."""
+    coordinator = entry.runtime_data
+    entities: list[SensorEntity] = [AirscapeSensor(coordinator, d) for d in SENSORS]
+    entities += [
+        AirscapeTimerEnds(coordinator, TIMER_ENDS),
+        AirscapeEnergy(coordinator, ENERGY),
     ]
-    # for sensor in SENOR_ENTITY:
-    #    sensors.append([AirscapeSensor(config_entry, SENOR_ENTITY[sensor])])
-    async_add_entities(sensors, False)
+    async_add_entities(entities)
 
 
-class AirscapeSensor(SensorEntity, AirscapeDeviceEntity):
-    """Implementation of Airscape Whole House Fan Sensor."""
+class AirscapeSensor(AirscapeEntity, SensorEntity):
+    """A value from the fan's status."""
 
-    def __init__(
-        self, entry: ConfigEntry, entity_description: SensorEntityDescription
-    ) -> None:
-        """Initilize an AirScape sensor."""
-        super().__init__(entry, entity_description)
+    entity_description: AirscapeSensorDescription
 
     @property
     def native_value(self) -> Any:
-        """Return value of sensor."""
-        return self._coordinator.data[self._type]
+        return self.entity_description.value(self.data)
+
+
+class AirscapeTimerEnds(AirscapeEntity, SensorEntity):
+    """When the shut-off timer runs out (unknown when no timer is running)."""
+
+    _attr_icon = "mdi:timer-outline"
+    _ends: datetime | None = None
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        minutes = self.data.get("timeremaining") or 0
+        if not minutes or not self.data.get("fanspd"):
+            self._ends = None
+        else:
+            ends = dt_util.utcnow() + timedelta(minutes=minutes)
+            # The fan counts whole minutes: don't move the time on every poll.
+            if self._ends is None or abs((ends - self._ends).total_seconds()) > 90:
+                self._ends = ends.replace(second=0, microsecond=0)
+        super()._handle_coordinator_update()
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._handle_coordinator_update()
+
+    @property
+    def native_value(self) -> datetime | None:
+        return self._ends
+
+
+class AirscapeEnergy(AirscapeEntity, RestoreSensor):
+    """Energy used, added up from the fan's power reading. Kept across restarts."""
+
+    _total: float = 0.0
+    _last: tuple[datetime, float] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_sensor_data()
+        if last is not None and last.native_value is not None:
+            try:
+                self._total = float(last.native_value)
+            except (TypeError, ValueError):
+                self._total = 0.0
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        now = dt_util.utcnow()
+        power = self.data.get("power")
+        if power is not None and self._last is not None:
+            then, last_power = self._last
+            if now - then <= MAX_ENERGY_GAP:
+                hours = (now - then).total_seconds() / 3600
+                self._total += (last_power + power) / 2 * hours / 1000
+        self._last = (now, power) if power is not None else None
+        super()._handle_coordinator_update()
+
+    @property
+    def native_value(self) -> float:
+        return round(self._total, 4)

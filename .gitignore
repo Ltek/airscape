@@ -1,3 +1,10 @@
-__pycache__
-.vscode
-venv
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.vscode/
+venv/
+.venv/
+*.zip
+HANDOFF*.md
+PLAN-*.md

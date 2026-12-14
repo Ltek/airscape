@@ -1,66 +1,66 @@
-# AirScape Whole House Fan  [![hacs][hacsbadge]][hacs]
+# Airscape (Ltek)
 
-[![Github Release][release-shield]][releases]
-![issues]
+A Home Assistant integration for [AirScape](https://airscapefans.com/) whole house fans with Gen2 controls.
+It talks to the fan on your network; no cloud.
 
-A Home Assistant custom component to integrate [Airscape Whole House Fans][airscape-url] with Gen2 controls.
+Based on [quielb/hass-airscape](https://github.com/quielb/hass-airscape) by Barry Quiel (MIT). It keeps the
+same domain (`airscape`) and the same unique IDs, so it replaces that integration in place: your existing
+entities, entity IDs and history stay.
 
-## Installation via HACS (recommended)
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Ltek&repository=airscape&category=integration)
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=quielb&repository=hass-airscape)
+## Install
 
-1. Follow the link [here](https://hacs.xyz/docs/faq/custom_repositories/)
-2. Use the custom repo link https://github.com/quielb/hass-airscape
-3. Select the category type `integration`
-4. Then once it's there (still in HACS) click the INSTALL button
-5. Restart Home Assistant
-6. Once restarted, in the HA UI go to `Configuration` (the ⚙️ in the lower left) -> `Devices and Services` click `+ Add Integration` and search for `airscape`
+1. In HACS, open the menu → **Custom repositories**, add `https://github.com/Ltek/airscape`, type **Integration**.
+2. If you have quielb's **Airscape Whole House Fan** installed through HACS, remove it in HACS first
+   (don't delete the integration under Settings → Devices & services: the config entry is kept and
+   reused).
+3. Download **Airscape (Ltek)** and restart Home Assistant.
+4. New install: Settings → Devices & services → **Add integration** → **Airscape (Ltek)**, and enter the
+   fan's IP address.
 
-## Using the Airscape component
+## Entities
 
-The basic component operation of the component implements all the features of the fan component. This integration extends the basic fan adding additional functionality specific to an Airscape whole house fan.
+| Entity | What it is |
+|---|---|
+| Fan | On/off and speed (as a percentage). Turning it on without a speed uses the **minimum speed**. |
+| Fan speed | The speed as a number, 0 (off) to the model's highest. |
+| Run mode | Off / Multi Speed / Constant / No Fan. Kept across restarts. |
+| Low / Medium / High / Constant speed | Speed presets for the run modes (settings). Kept across restarts. |
+| Attic temperature, CFM, Power usage, Timer | From the fan. |
+| Timer ends | When the shut-off timer runs out. |
+| Energy | kWh, added up from the power reading; works with the Energy dashboard. |
+| Add time | Adds an hour to the shut-off timer (the fan must be running). |
+| Inside / Outside temperature, Door moving, Interlock 1 / 2, Setpoint | Off by default; turn them on if your fan has them. |
 
-**Services**
+The run mode and the presets work even while the fan can't be reached.
 
-The Airscape component has several custom services that are controlled by the minimum speed configuration option:
+## Actions
 
-Service | Description
--- | --
-`airscape.turn_on_to_minimum` | Starts the fan and sets the speed to the minimum defined configuration option
-`airscape.speed_up` | Increase the fan speed by one step
-`airscape.slow_down` | Slow down the fan speed by one step. Will not go below the defined minimum fan speed configuration option
+| Action | What it does |
+|---|---|
+| `airscape.speed_up` | One speed faster; starts the fan at its minimum speed when it is off. |
+| `airscape.slow_down` | One speed slower, never below the minimum speed. |
+| `airscape.turn_on_to_minimum` | Turns the fan on (or changes it) to the minimum speed. |
 
-**Controls**
+## Settings
 
-In addition to the standard fan controls there is one addition button. When used, the button will add one hour to the timer.
+Settings → Devices & services → Airscape (Ltek) → **Configure**:
 
-**Sensors**
+- **Settings**: minimum speed, poll interval (5 s by default; use 30 s or more if your fan is slow to answer),
+  and the highest speed (0 = from the model).
+- **Copy values from other entities**: copies the current value of entities you pick (for example the
+  `input_select` and `input_number` helpers you used before) into the run mode and the presets, once.
 
-The Airscape component adds several sensors to represent the data from the fan:
+To change the fan's address, use **Reconfigure** on the integration.
 
-Sensor | Description
--- | --
-Attic Temperature | Readings from Attic temp sensor
-CFM | Current CFM of fan
-Power | Power usage in Watts
-Timer Remaining | Number of minutes remaining on shutoff timer
-Inside | Reading from control panel wall plate (disabled by default)
-Outside | Readings from deprecated outdoor data collection kit (disabled by default)
-Door | Binary sensor to indicate if fan doors are in motion (disabled by default)
+## How it talks to the fan
 
-[airscape-url]: https://airscapefans.com/
-[hacs]: https://github.com/custom-components/hacs
-[hacsbadge]: https://img.shields.io/badge/HACS-Custom-orange.svg?style=for-the-badge
-[releases]: https://github.com/quielb/hass-airscape/releases
-[release-shield]: https://img.shields.io/github/v/release/quielb/hass-airscape
-[issues]: https://img.shields.io/github/issues/quielb/hass-airscape
+The fan answers one request at a time and closes the connection after every answer. All requests go
+through one queue, so a poll never interrupts a speed change. A speed change presses up or down one step
+at a time and checks the result after each press; starting from off, it waits for the doors to open. One
+missed poll doesn't make the entities unavailable; three in a row do.
 
-## Poll interval
+## History
 
-The integration polls the fan every 5 seconds by default. The fan serves one
-request at a time over a connection it closes after each response, and a slow
-response can take seconds; on a unit that answers slowly, polling that fast
-overlaps the requests and the entity flaps between available and unavailable.
-Change it under the integration's **Configure** if your fan needs a longer
-interval — 5 seconds is the minimum, and 60 seconds is a safe choice for one
-that drops requests.
+See [CHANGELOG.md](CHANGELOG.md).

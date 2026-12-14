@@ -1,58 +1,83 @@
-"""The airscape integration."""
+"""Airscape (Ltek): AirScape whole house fans with Gen2 controls."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import logging
-
-import airscape as whf
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers.device_registry import DeviceInfo, format_mac
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN
+from .api import AirscapeClient, AirscapeError
+from .const import (
+    CONF_MAX_SPEED,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+)
 from .coordinator import AirscapeCoordinator
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.FAN,
+    Platform.NUMBER,
+    Platform.SELECT,
     Platform.SENSOR,
 ]
 
-
-@dataclass
-class AirscapeData:
-    """AirScape Data Class."""
-
-type AirscapeConfigEntry = ConfigEntry[AirscapeData]  # noqa: F821
-
-
-_LOGGER = logging.getLogger(__name__)
+type AirscapeConfigEntry = ConfigEntry[AirscapeCoordinator]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) -> bool:
-    """Set up airscape from a config entry."""
+    """Set up a fan from a config entry."""
+    client = AirscapeClient(
+        session=async_get_clientsession(hass),
+        host=entry.data[CONF_HOST],
+        max_speed_override=int(entry.options.get(CONF_MAX_SPEED, 0)) or None,
+    )
     try:
-        device = await hass.async_add_executor_job(whf.Fan, entry.data[CONF_HOST])
-    except (whf.exceptions.ConnectionError, whf.exceptions.Timeout) as err:
+        await client.async_get_status()
+    except AirscapeError as err:
         raise ConfigEntryNotReady(
-            f"Unable to connect to Airscape at {entry.data[CONF_HOST]} "
-            f"({type(err).__name__})"
+            f"Unable to reach the AirScape fan at {entry.data[CONF_HOST]}: {err}"
         ) from err
-    scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-    dataCoordinator = AirscapeCoordinator(hass, device, scan_interval)
-    await dataCoordinator.async_config_entry_first_refresh()
-    entry.runtime_data = dataCoordinator
+
+    mac = dr.format_mac(client.data["macaddr"])
+    if entry.unique_id is None:
+        # Entries made by the original integration never stored the fan's MAC.
+        hass.config_entries.async_update_entry(entry, unique_id=mac)
+
+    coordinator = AirscapeCoordinator(
+        hass,
+        entry,
+        client,
+        int(entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
+    )
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+
+    _fix_device_connections(hass, entry, mac)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
-
+    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
     return True
+
+
+def _fix_device_connections(hass: HomeAssistant, entry: ConfigEntry, mac: str) -> None:
+    """The original integration put the entry ID in the device's connections: remove it.
+
+    The device is identified by (airscape, mac) only, as before.
+    """
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        if (DOMAIN, mac) in device.identifiers and device.connections:
+            registry.async_update_device(device.id, new_connections=set())
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) -> bool:
@@ -60,41 +85,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) ->
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
-async def async_reload_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) -> None:
-    """Handle an options update."""
+async def _async_reload_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) -> None:
+    """Reload after the options change."""
     await hass.config_entries.async_reload(entry.entry_id)
-
-
-class AirscapeDeviceEntity(CoordinatorEntity[AirscapeCoordinator]):
-    """Define an Airscape device entity."""
-
-    _attr_has_entity_name = True
-
-    def __init__(
-        self, entry: ConfigEntry, entity_description, enabled_default: bool = True
-    ) -> None:
-        """Initialize the Airscape Entity."""
-        self._entry_id = entry.entry_id
-        self._attr_enabled_default = enabled_default
-        self._coordinator = entry.runtime_data
-        self._attr_device_info = DeviceInfo(
-            configuration_url=f"http://{self._coordinator.data.get('ipaddr')}",
-            identifiers={(DOMAIN, format_mac(self._coordinator.data.get("macaddr")))},
-            name=f"AirScape {self._coordinator.data['model']}",
-            manufacturer="AirScape",
-            model=self._coordinator.data["model"],
-            sw_version=self._coordinator.data["softver"],
-            connections={(DOMAIN, entry.entry_id)},
-        )
-        self.entity_description = entity_description
-        self._name = entity_description.name
-        self._type = entity_description.key
-        self._attr_unique_id = (
-            f"{format_mac(entry.runtime_data.data.get("macaddr"))}_{self._type}"
-        )
-        super().__init__(self._coordinator)
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        """Retrun device information."""
-        return self._attr_device_info

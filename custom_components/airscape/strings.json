@@ -1,32 +1,158 @@
 {
-    "config": {
-        "step": {
-            "user": {
-                "data": {
-                    "host": "[%key:common::config_flow::data::host%]"
-                }
-            }
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add an AirScape fan",
+        "description": "The fan's address on your network (Gen2 controls).",
+        "data": {
+          "host": "[%key:common::config_flow::data::host%]"
         },
-        "error": {
-            "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
-            "unknown": "[%key:common::config_flow::error::unknown%]"
-        },
-        "abort": {
-            "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
+        "data_description": {
+          "host": "IP address or host name of the fan, e.g. 192.168.2.4"
         }
+      },
+      "reconfigure": {
+        "title": "Change the fan's address",
+        "data": {
+          "host": "[%key:common::config_flow::data::host%]"
+        }
+      }
     },
-    "options": {
-        "step": {
-            "init": {
-                "data": {
-                    "minimum_speed": "Minimum Speed",
-                    "scan_interval": "Poll interval (seconds)"
-                },
-                "data_description": {
-                    "minimum_speed": "Lowest speed allowed for custom services",
-                    "scan_interval": "How often the fan is polled. The fan serves one request at a time and closes the connection after each, so intervals below 30 seconds can overlap requests and make the entities flap between available and unavailable"
-                }
-            }
-        }
+    "error": {
+      "cannot_connect": "Can't reach the fan at that address.",
+      "unknown": "[%key:common::config_flow::error::unknown%]"
+    },
+    "abort": {
+      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
+      "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]",
+      "wrong_fan": "That address belongs to a different AirScape fan."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Airscape",
+        "menu_options": {
+          "settings": "Settings",
+          "import": "Copy values from other entities"
+        }
+      },
+      "settings": {
+        "title": "Settings",
+        "data": {
+          "minimum_speed": "Minimum speed",
+          "scan_interval": "Poll interval",
+          "max_speed": "Highest speed"
+        },
+        "data_description": {
+          "minimum_speed": "Speed used when the fan is turned on without a speed, and the lowest the Slow Down action goes.",
+          "scan_interval": "How often the fan is read. The fan answers one request at a time; if it is slow to answer, use 30 seconds or more.",
+          "max_speed": "0 = from the fan's model (1-10 for most models)."
+        }
+      },
+      "import": {
+        "title": "Copy values from other entities",
+        "description": "Copies the current value of each entity you pick into the matching Airscape entity, once. Use it to move over from helpers (input_select / input_number) you made before. Leave a field empty to skip it.",
+        "data": {
+          "run_mode": "Run mode from",
+          "low_speed": "Low speed from",
+          "medium_speed": "Medium speed from",
+          "high_speed": "High speed from",
+          "constant_speed": "Constant speed from"
+        }
+      }
+    },
+    "error": {
+      "not_a_run_mode": "That entity's state isn't one of Off, Multi Speed, Constant, No Fan.",
+      "not_a_number": "That entity's state isn't a number."
+    }
+  },
+  "entity": {
+    "fan": {
+      "fan": {
+        "name": "Fan"
+      }
+    },
+    "number": {
+      "fan_speed": {
+        "name": "Fan speed"
+      },
+      "low_speed": {
+        "name": "Low speed"
+      },
+      "medium_speed": {
+        "name": "Medium speed"
+      },
+      "high_speed": {
+        "name": "High speed"
+      },
+      "constant_speed": {
+        "name": "Constant speed"
+      }
+    },
+    "select": {
+      "run_mode": {
+        "name": "Run mode"
+      }
+    },
+    "sensor": {
+      "attic_temperature": {
+        "name": "Attic temperature"
+      },
+      "inside_temperature": {
+        "name": "Inside temperature"
+      },
+      "outside_temperature": {
+        "name": "Outside temperature"
+      },
+      "cfm": {
+        "name": "CFM"
+      },
+      "power": {
+        "name": "Power usage"
+      },
+      "timer": {
+        "name": "Timer"
+      },
+      "timer_ends": {
+        "name": "Timer ends"
+      },
+      "energy": {
+        "name": "Energy"
+      },
+      "setpoint": {
+        "name": "Setpoint"
+      }
+    },
+    "binary_sensor": {
+      "door_moving": {
+        "name": "Door moving"
+      },
+      "interlock_1": {
+        "name": "Interlock 1"
+      },
+      "interlock_2": {
+        "name": "Interlock 2"
+      }
+    },
+    "button": {
+      "add_time": {
+        "name": "Add time"
+      }
+    }
+  },
+  "services": {
+    "speed_up": {
+      "name": "Speed up",
+      "description": "One speed faster. Starts the fan at its minimum speed when it is off."
+    },
+    "slow_down": {
+      "name": "Slow down",
+      "description": "One speed slower, never below the minimum speed."
+    },
+    "turn_on_to_minimum": {
+      "name": "Turn on to minimum speed",
+      "description": "Turns the fan on (or changes it) to the minimum speed set in the integration's settings."
+    }
+  }
 }

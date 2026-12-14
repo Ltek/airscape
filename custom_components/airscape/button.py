@@ -1,43 +1,36 @@
-"""Platform for AirScape Fan Button."""
+"""Button platform for the Airscape integration."""
 
-import logging
+from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import format_mac
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import AirscapeDeviceEntity
-from .const import BUTTON_ENTITY
+from . import AirscapeConfigEntry
+from .entity import AirscapeEntity
 
-_LOGGER = logging.getLogger(__name__)
-PLATFORM = "button"
+PARALLEL_UPDATES = 0
+
+ADD_TIME = ButtonEntityDescription(key="add_time", translation_key="add_time")
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: AirscapeConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Handle creation of entity."""
-
-    buttons = [
-        AirscapeButton(config_entry, BUTTON_ENTITY[button]) for button in BUTTON_ENTITY
-    ]
-    async_add_entities(buttons, False)
+    """Add the buttons."""
+    async_add_entities([AirscapeAddTime(entry.runtime_data, ADD_TIME)])
 
 
-class AirscapeButton(ButtonEntity, AirscapeDeviceEntity):
-    """Implementation of Airscape Whole House Fan Sensor."""
+class AirscapeAddTime(AirscapeEntity, ButtonEntity):
+    """Add one hour to the fan's shut-off timer."""
 
-    def __init__(
-        self, entry: ConfigEntry, entity_description: ButtonEntityDescription
-    ) -> None:
-        """Initilize an AirScape button."""
-        super().__init__(entry, entity_description)
+    _attr_icon = "mdi:timer-plus-outline"
 
-    def press(self) -> None:
-        """Press the button."""
-        if bool(self._coordinator.data["fanspd"]):
-            self._coordinator.fan_api.add_time()
+    async def async_press(self) -> None:
+        if not self.data.get("fanspd"):
+            raise HomeAssistantError("The fan is off: start it before adding time")
+        client = self.coordinator.client
+        await self.coordinator.async_run(client.async_add_hour)

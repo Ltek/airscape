@@ -1,20 +1,18 @@
 {
-    "domain": "airscape",
-    "name": "Airscape",
-    "codeowners": [
-        "@quielb"
-    ],
-    "config_flow": true,
-    "categories": [ "climate.fans_ventilation" ],
-    "dependencies": [],
-    "documentation": "https://github.com/quielb/hass-airscape/",
-    "issue_tracker": "https://github.com/quielb/hass-airscape/issues",
-    "homekit": {},
-    "iot_class": "local_polling",
-    "requirements": [
-        "airscape==0.1.9.4.1"
-    ],
-    "ssdp": [],
-    "zeroconf": [],
-    "version": "1.0.2"
+  "domain": "airscape",
+  "name": "Airscape (Ltek)",
+  "codeowners": [
+    "@Ltek"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Ltek/airscape",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Ltek/airscape/issues",
+  "loggers": [
+    "custom_components.airscape"
+  ],
+  "requirements": [],
+  "version": "2026.12.14.1"
 }

@@ -1,58 +1,72 @@
-"""DataCoordinator for the Airscape integration."""
+"""Data coordinator for the Airscape integration."""
 
 from __future__ import annotations
 
-from datetime import timedelta
 import logging
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
+from typing import Any
 
-import airscape as whf
-
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DEFAULT_SCAN_INTERVAL
+from .api import AirscapeClient, AirscapeError
+from .const import DOMAIN, FAILURES_BEFORE_UNAVAILABLE
 
 _LOGGER = logging.getLogger(__name__)
 
 
-class AirscapeCoordinator(DataUpdateCoordinator):
-    """Airscape Update Coordinator."""
+class AirscapeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """Polls the fan and runs its commands."""
 
-    fan_api = None
+    config_entry: ConfigEntry
 
     def __init__(
-        self, hass: HomeAssistant, fan_api, scan_interval: int = DEFAULT_SCAN_INTERVAL
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        client: AirscapeClient,
+        scan_interval: int,
     ) -> None:
-        """Initialize my coordinator."""
         super().__init__(
             hass,
             _LOGGER,
-            # Name of the data. For logging purposes.
-            name="Airscpae API",
-            # Polling interval. Will only be polled if there are subscribers.
+            config_entry=entry,
+            name=f"{DOMAIN} {client.host}",
             update_interval=timedelta(seconds=scan_interval),
-            # Set always_update to `False` if the data returned from the
-            # api can be compared via `__eq__` to avoid duplicate updates
-            # being dispatched to listeners
-            always_update=True,
         )
-        self.fan_api = fan_api
+        self.client = client
+        self._failures = 0
 
-    async def _async_update_data(self):
-        """Fetch data from API endpoint.
-
-        This is the place to pre-process the data to lookup tables
-        so entities can quickly look up their data.
-        """
+    async def _async_update_data(self) -> dict[str, Any]:
         try:
-            # Note: asyncio.TimeoutError and aiohttp.ClientError are already
-            # handled by the data update coordinator.
-            # async with async_timeout.timeout(10):
-            # Grab active context variables to limit data requir
-            # ed to be fetched from API
-            # Note: using context is not required if there is no need or ability to limit
-            # data retrieved from API.
-            #    listening_idx = set(self.async_contexts())
-            return await self.hass.async_add_executor_job(self.fan_api.get_device_state)
-        except (whf.exceptions.ConnectionError, whf.exceptions.Timeout) as err:
-            raise UpdateFailed(f"Error communicating with API: {err}") from err
+            data = await self.client.async_get_status()
+        except AirscapeError as err:
+            self._failures += 1
+            if self.data is not None and self._failures < FAILURES_BEFORE_UNAVAILABLE:
+                _LOGGER.debug(
+                    "Poll %s failed (%s), keeping the last state: %s",
+                    self._failures,
+                    FAILURES_BEFORE_UNAVAILABLE,
+                    err,
+                )
+                return self.data
+            raise UpdateFailed(f"Error talking to the fan: {err}") from err
+        self._failures = 0
+        return dict(data)
+
+    async def async_run(
+        self, command: Callable[[], Awaitable[dict[str, Any]]]
+    ) -> dict[str, Any]:
+        """Run a fan command and publish the state it left the fan in."""
+        try:
+            data = await command()
+        except AirscapeError as err:
+            # The fan may have moved part of the way: refresh so HA shows where it is.
+            await self.async_request_refresh()
+            raise HomeAssistantError(str(err)) from err
+        self._failures = 0
+        self.async_set_updated_data(dict(data))
+        return data
