@@ -24,7 +24,7 @@ Using [quielb/hass-airscape](https://github.com/quielb/hass-airscape)? See
 
 - 🌀 **The fan** — on/off and speed, a speed number, timer, attic temperature, CFM, power and energy; every speed step is checked
 - 🌙 **Run modes** — Off, Multi Speed, Constant and No Fan, kept across restarts, with speed presets
-- ⏱️ **Programs** — a night ramp (low, then medium, then high) started by your house mode, and a wind-down at wake time; any change cancels them
+- ⏱️ **Sleep and Wake** — a night ramp (low, then medium, then high) started by your house mode, and a wind-down at a time, dawn or sunrise; any change cancels them
 - 🪟 **Safety stops** — the fan stops when every window has closed, or when it is warmer outside than in; a start is refused when it isn't safe
 - 🌡️ **Temperatures** — indoor and outdoor groups of any number of sensors, combined by average, highest, lowest, median or first available
 - 🪟 **Shades** — the shades to open for airflow and to close afterwards, each with its position, or ask first
@@ -212,12 +212,12 @@ The same settings are also in the integration's options flow, grouped as below.
 |---|---|
 | **Fan settings** | Minimum speed, poll interval, highest speed, door wait, failed polls before unavailable |
 | **Temperatures** | Indoor and outdoor sensors and how to combine each; when cooling is available |
-| **Programs** | What starts the sleep program and after how long; Multi Speed and wake steps; what a start while Off does |
+| **Actions** | What starts the sleep program and after how long; Multi Speed and wake steps; wake at a time, dawn or sunrise; what a start while Off does |
 | **Safety stops and start checks** | Windows, delays, too warm, what happens after the fan stops, the start checks |
 | **Shades** | Shades to open and to close, each with its position, and when |
 | **Alarm and bypass** | How to disarm; bypass switches to keep on |
 | **Notifications** | Where they go, which are sent, and every text |
-| **Extra actions** | Your own actions for each event |
+| **Extra actions** | Your own actions for each event (on the page they're on the Actions tab) |
 | **Copy values from other entities** | Copies other entities' current values (e.g. old helpers) into the run mode and presets, once |
 
 <details>
@@ -247,7 +247,7 @@ Every setting, by page, with its default. A field left empty is off or unused. I
 | Cooling available: outside cooler by at least | 2.0 |
 | Cooling available: outside at or below | — |
 
-**Programs (Multi Speed, Constant, Wake)**
+**Actions (Multi Speed, Constant, Wake)**
 
 | Setting | Default |
 |---|---|
@@ -257,7 +257,9 @@ Every setting, by page, with its default. A field left empty is off or unused. I
 | Also start when the run mode is turned on while that state already holds | off |
 | Multi Speed steps | Low speed +0 min · Medium speed +15 min · High speed +30 min |
 | Constant: only set the speed if the fan is off | on |
-| Wake time | — |
+| Wake at | A time |
+| Wake time (when Wake at is A time) | — |
+| Wake: minutes before (−) or after (+) | 0 min |
 | Wake steps (Multi Speed) | Medium speed +0 min · Low speed +30 min |
 | Wake speed (Constant) | Low speed |
 | When the fan is started while the run mode is Off | Set the run mode to Constant |
