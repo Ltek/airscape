@@ -13,7 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import AirscapeClient, AirscapeError
-from .const import DOMAIN, FAILURES_BEFORE_UNAVAILABLE
+from .const import CONF_FAILURES, DEFAULTS, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,11 +46,12 @@ class AirscapeCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             data = await self.client.async_get_status()
         except AirscapeError as err:
             self._failures += 1
-            if self.data is not None and self._failures < FAILURES_BEFORE_UNAVAILABLE:
+            allowed = int(self.config_entry.options.get(CONF_FAILURES, DEFAULTS[CONF_FAILURES]))
+            if self.data is not None and self._failures < allowed:
                 _LOGGER.debug(
                     "Poll %s failed (%s), keeping the last state: %s",
                     self._failures,
-                    FAILURES_BEFORE_UNAVAILABLE,
+                    allowed,
                     err,
                 )
                 return self.data

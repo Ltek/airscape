@@ -87,21 +87,35 @@ from .const import (
     CONF_PROGRAM_ENTITY,
     CONF_PROGRAM_IF_ALREADY,
     CONF_PROGRAM_STATE,
+    CONF_TEXT_ASK,
+    CONF_TEXT_ASK_BUTTON,
+    CONF_TEXT_ASK_TITLE,
+    CONF_TEXT_BLOCKED,
+    CONF_TEXT_BLOCKED_TITLE,
+    CONF_TEXT_BYPASS_ON,
+    CONF_TEXT_BYPASS_ON_TITLE,
+    CONF_TEXT_BYPASS_RESTORED,
+    CONF_TEXT_BYPASS_RESTORED_TITLE,
+    CONF_TEXT_SAFETY,
+    CONF_TEXT_SAFETY_TITLE,
     CONF_TOO_WARM_DELAY,
     CONF_TOO_WARM_MARGIN,
     CONF_TOO_WARM_RUN_MODE_OFF,
     CONF_WAKE_CONSTANT,
     CONF_WAKE_MULTI_STEPS,
+    CONF_WAKE_ONLY_IF_RUNNING,
     CONF_WAKE_TIME,
     CONF_WINDOWS_DELAY,
     CONF_WINDOWS_ENTITIES,
     CONF_WINDOWS_LABEL,
+    CONF_WINDOWS_RUN_MODE_OFF,
     DEFAULTS,
     DOMAIN,
     EVENT,
     EVENT_TYPES,
     RUN_MODE_CONSTANT,
     RUN_MODE_MULTI,
+    RUN_MODE_NO_FAN,
     RUN_MODE_OFF,
     RUN_MODES,
     SPEED_PRESETS,
@@ -213,6 +227,15 @@ class AirscapeEngine:
     def opt(self, key: str) -> Any:
         value = self.entry.options.get(key, DEFAULTS.get(key))
         return DEFAULTS.get(key) if value is None and key in DEFAULTS else value
+
+    def text(self, key: str, **values: Any) -> str:
+        """A notification text from the options, with {reason} {run_mode} {entity} filled in."""
+        template = str(self.opt(key) or "")
+        fields = {"reason": "", "run_mode": self.run_mode, "entity": "", **values}
+        try:
+            return template.format_map(fields)
+        except (KeyError, ValueError, IndexError):
+            return template
 
     @callback
     def add_listener(self, update: Callable[[], None]) -> CALLBACK_TYPE:
@@ -375,7 +398,10 @@ class AirscapeEngine:
             return
         self.record("blocked", f"Start refused ({source}): {reason}")
         if self.opt(CONF_NOTIFY_BLOCKED):
-            await self.async_notify("Airscape start blocked", reason)
+            await self.async_notify(
+                self.text(CONF_TEXT_BLOCKED_TITLE, reason=reason),
+                self.text(CONF_TEXT_BLOCKED, reason=reason),
+            )
         await self._fire("start_blocked", reason=reason)
         raise HomeAssistantError(f"Airscape start blocked: {reason}")
 
@@ -450,8 +476,13 @@ class AirscapeEngine:
         # (Too warm only acts when it becomes too warm, as the automation it replaces did.)
         if self._windows_hold.fired:
             self._windows_closed()
-        if self.run_mode == RUN_MODE_OFF and self.opt(CONF_MANUAL_START) == "constant":
-            await self.async_set_run_mode(RUN_MODE_CONSTANT, "Fan started")
+        start_mode = {
+            "constant": RUN_MODE_CONSTANT,
+            "multi": RUN_MODE_MULTI,
+            "no_fan": RUN_MODE_NO_FAN,
+        }.get(self.opt(CONF_MANUAL_START))
+        if self.run_mode == RUN_MODE_OFF and start_mode:
+            await self.async_set_run_mode(start_mode, "Fan started")
         await self._keep_bypass_on()
         await self._fire("fan_started")
 
@@ -570,7 +601,11 @@ class AirscapeEngine:
     def _windows_closed(self) -> None:
         if self.safety.get(SAFETY_WINDOWS) and self.speed > 0:
             self.hass.async_create_task(
-                self._safety_stop("All windows closed", run_mode_off=False), eager_start=False
+                self._safety_stop(
+                    "All windows closed",
+                    run_mode_off=bool(self.opt(CONF_WINDOWS_RUN_MODE_OFF)),
+                ),
+                eager_start=False,
             )
 
     @callback
@@ -590,8 +625,8 @@ class AirscapeEngine:
         self.record("safety", f"Safety stop: {reason}")
         if self.opt(CONF_NOTIFY_SAFETY):
             await self.async_notify(
-                "Airscape turned off",
-                f"Reason: {reason}",
+                self.text(CONF_TEXT_SAFETY_TITLE, reason=reason),
+                self.text(CONF_TEXT_SAFETY, reason=reason),
             )
         if run_mode_off and self.run_mode != RUN_MODE_OFF:
             await self.async_set_run_mode(RUN_MODE_OFF, f"Safety stop: {reason}")
@@ -626,14 +661,17 @@ class AirscapeEngine:
         mode = self.run_mode
         if mode not in (RUN_MODE_MULTI, RUN_MODE_CONSTANT):
             return
-        if self.speed == 0:
+        if self.speed == 0 and self.opt(CONF_WAKE_ONLY_IF_RUNNING):
             self.record("program", "Wake: fan is off, nothing to do")
             return
         if mode == RUN_MODE_MULTI:
             steps = list(self.opt(CONF_WAKE_MULTI_STEPS) or [])
         else:
             steps = [{"speed": self.opt(CONF_WAKE_CONSTANT), "after": 0}]
-        self._begin_program(Program("Wake", mode, steps), require_running=True)
+        self._begin_program(
+            Program("Wake", mode, steps),
+            require_running=bool(self.opt(CONF_WAKE_ONLY_IF_RUNNING)),
+        )
 
     @callback
     def _begin_program(self, program: Program, require_running: bool) -> None:
@@ -673,7 +711,7 @@ class AirscapeEngine:
         if self.run_mode != program.run_mode or self.blocked_reason:
             self._cancel_program("Run mode changed or safety stop")
             return
-        needs_running = index > 0 or program.require_running
+        needs_running = program.require_running or (index > 0 and program.name == "Sleep")
         if needs_running and self.speed == 0:
             self._cancel_program("Fan is off")
             return
@@ -727,18 +765,14 @@ class AirscapeEngine:
 
     async def _open_shades(self, forced: bool = False) -> None:
         when = self.opt(CONF_OPEN_WHEN)
-        shades = self.opt(CONF_OPEN_SHADES) or []
+        shades = _shade_list(self.opt(CONF_OPEN_SHADES), default_position=100)
         if not shades or (not forced and when == "never"):
             return
         if not forced and when == "after_sunset":
             sun = self.hass.states.get("sun.sun")
             if sun is None or sun.state != "below_horizon":
                 return
-        for item in shades:
-            entity_id = item.get("entity")
-            if not entity_id:
-                continue
-            position = int(item.get("position", 100))
+        for entity_id, position in shades:
             await self._call(
                 "cover", "set_cover_position", {"entity_id": entity_id, "position": position}
             )
@@ -748,10 +782,19 @@ class AirscapeEngine:
         await self._open_shades(forced=True)
 
     async def async_close_shades(self) -> None:
-        shades = self.opt(CONF_CLOSE_SHADES) or []
+        shades = _shade_list(self.opt(CONF_CLOSE_SHADES), default_position=0)
         if not shades:
             return
-        await self._call("cover", "close_cover", {"entity_id": list(shades)})
+        closed = [entity for entity, position in shades if position <= 0]
+        if closed:
+            await self._call("cover", "close_cover", {"entity_id": closed})
+        for entity_id, position in shades:
+            if position > 0:
+                await self._call(
+                    "cover",
+                    "set_cover_position",
+                    {"entity_id": entity_id, "position": position},
+                )
         self.record("shades", f"Closed {len(shades)} shade(s)")
 
     async def _close_shades_after_stop(self) -> None:
@@ -765,11 +808,14 @@ class AirscapeEngine:
         if not targets:
             return
         self._cancel_ask()
+        reason = (self.last_stop or {}).get("reason", "")
         await self.async_notify(
-            "Airscape off - close the shades?",
-            "The fan has stopped.",
+            self.text(CONF_TEXT_ASK_TITLE, reason=reason),
+            self.text(CONF_TEXT_ASK, reason=reason),
             data={
-                "actions": [{"action": ASK_CLOSE_ACTION, "title": "Close shades"}],
+                "actions": [
+                    {"action": ASK_CLOSE_ACTION, "title": self.text(CONF_TEXT_ASK_BUTTON)}
+                ],
                 "tag": ASK_CLOSE_TAG,
                 "sticky": "true",
             },
@@ -854,9 +900,10 @@ class AirscapeEngine:
                 await self._call(domain, "turn_on", {"entity_id": entity_id})
                 self.record("bypass", f"Turned on {entity_id}")
                 if self.opt(CONF_NOTIFY_BYPASS):
+                    name = _name(self.hass, entity_id)
                     await self.async_notify(
-                        "Airscape - bypass on",
-                        f"{_name(self.hass, entity_id)} turned on - run mode {self.run_mode}",
+                        self.text(CONF_TEXT_BYPASS_ON_TITLE, entity=name),
+                        self.text(CONF_TEXT_BYPASS_ON, entity=name),
                     )
 
     async def _bypass_turned_off(self, entity_id: str) -> None:
@@ -866,10 +913,10 @@ class AirscapeEngine:
         await self._call(domain, "turn_on", {"entity_id": entity_id})
         self.record("bypass", f"Turned {entity_id} back on")
         if self.opt(CONF_NOTIFY_BYPASS):
+            name = _name(self.hass, entity_id)
             await self.async_notify(
-                "Airscape - bypass restored",
-                f"{_name(self.hass, entity_id)} was turned off while run mode is "
-                f"{self.run_mode}. Turned back on.",
+                self.text(CONF_TEXT_BYPASS_RESTORED_TITLE, entity=name),
+                self.text(CONF_TEXT_BYPASS_RESTORED, entity=name),
             )
 
     # ------------------------------------------------------------------ events, actions, notify
@@ -935,6 +982,20 @@ class AirscapeEngine:
 
 
 _SAFETY_NAMES = {SAFETY_WINDOWS: "Stop when windows close", SAFETY_TOO_WARM: "Stop when too warm"}
+
+
+def _shade_list(items: Any, default_position: int) -> list[tuple[str, int]]:
+    """[(entity_id, position)] from the options: dicts {entity, position} or plain entity IDs."""
+    out: list[tuple[str, int]] = []
+    for item in items or []:
+        if isinstance(item, str):
+            out.append((item, default_position))
+        elif isinstance(item, dict) and item.get("entity"):
+            position = item.get("position")
+            out.append(
+                (item["entity"], default_position if position in (None, "") else int(position))
+            )
+    return out
 
 
 def _name(hass: HomeAssistant, entity_id: str) -> str:

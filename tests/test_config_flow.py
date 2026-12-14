@@ -126,7 +126,9 @@ async def test_every_options_page_saves(hass, setup) -> None:
                    "fan_stop_delay": 30, "fan_stop_run_mode_off": True, "guard_windows": True,
                    "guard_alarm_states": ["disarmed"]},
         "shades": {"open_shades": [{"entity": "cover.k", "position": 50}],
-                   "open_when": "always", "close_shades": ["cover.k"], "close_when": "ask",
+                   "open_when": "always", "close_shades": [{"entity": "cover.k", "position": 0},
+                                    {"entity": "cover.d", "position": 20}],
+                   "close_when": "ask",
                    "ask_timeout": 5},
         "alarm": {"disarm_method": "house_modes", "disarm_mode": "Disarmed",
                   "bypass_run_mode": ["input_boolean.b"]},
@@ -147,3 +149,42 @@ async def test_every_options_page_saves(hass, setup) -> None:
     result = await _page(hass, setup, "alarm", {"disarm_method": "none"})
     assert setup.options["bypass_run_mode"] == []
     assert setup.options["disarm_mode"] == ""
+
+
+async def test_every_page_has_a_label_for_every_field_and_serializes(hass, setup) -> None:
+    """Each page's form can be sent to the frontend, and every field has a label."""
+    import json
+
+    import probatio
+    from homeassistant.helpers import config_validation as cv
+
+    strings = json.load(open("custom_components/airscape/strings.json"))["options"]["step"]
+    menu = await hass.config_entries.options.async_init(setup.entry_id)
+    for step in menu["menu_options"]:
+        result = await hass.config_entries.options.async_configure(
+            menu["flow_id"], {"next_step_id": step}
+        )
+        assert result["type"] is FlowResultType.FORM, step
+        # What Home Assistant sends to the frontend for this form.
+        fields = probatio.to_field_list(
+            result["data_schema"], custom_serializer=cv.custom_serializer
+        )
+        labels = strings[step]["data"]
+        assert [f["name"] for f in fields if f["name"] not in labels] == [], step
+        menu = await hass.config_entries.options.async_init(setup.entry_id)
+
+
+async def test_old_close_list_is_shown_with_positions(hass, fan_http) -> None:
+    from custom_components.airscape.const import CONF_CLOSE_SHADES
+
+    entry = MockConfigEntry(domain=DOMAIN, data={"host": HOST}, unique_id=MAC,
+                            options={CONF_CLOSE_SHADES: ["cover.k"]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "shades"}
+    )
+    for key in result["data_schema"].schema:
+        if str(key) == CONF_CLOSE_SHADES:
+            assert key.description["suggested_value"] == [{"entity": "cover.k", "position": 0}]

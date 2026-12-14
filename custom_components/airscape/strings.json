@@ -49,12 +49,16 @@
         "data": {
           "minimum_speed": "Minimum speed",
           "scan_interval": "Poll interval",
-          "max_speed": "Highest speed"
+          "max_speed": "Highest speed",
+          "door_timeout": "Wait for the doors to open for at most",
+          "failures_before_unavailable": "Unavailable after this many failed polls in a row"
         },
         "data_description": {
           "minimum_speed": "Speed used when the fan is turned on without a speed, and the lowest the Slow Down action goes.",
           "scan_interval": "How often the fan is read. The fan answers one request at a time; if it is slow to answer, use 30 seconds or more.",
-          "max_speed": "0 = from the fan's model (1-10 for most models)."
+          "max_speed": "0 = from the fan's model (1-10 for most models).",
+          "door_timeout": "Starting from off, the fan reports speed 0 until its doors are open.",
+          "failures_before_unavailable": "The fan sometimes drops a request while busy; until then the last state is kept."
         }
       },
       "import": {
@@ -97,12 +101,14 @@
           "wake_time": "Wake time",
           "wake_multi_steps": "Wake steps (Multi Speed)",
           "wake_constant": "Wake speed (Constant)",
-          "manual_start": "When the fan is started while the run mode is Off"
+          "manual_start": "When the fan is started while the run mode is Off",
+          "wake_only_if_running": "Wake: only wind down a fan that is running"
         },
         "data_description": {
           "program_entity": "E.g. your house mode, state Sleep.",
-          "wake_time": "Optional. At this time a running fan winds down. Wake never starts a fan that is off.",
-          "manual_start": "Set the run mode to Constant (then the run-mode-on actions run), or do nothing."
+          "wake_time": "Optional. At this time the wake steps run.",
+          "manual_start": "Set the run mode to Constant (then the run-mode-on actions run), or do nothing.",
+          "wake_only_if_running": "Off: at the wake time the wake steps also start a fan that is off (the start checks still apply)."
         }
       },
       "safety": {
@@ -119,26 +125,30 @@
           "fan_stop_run_mode_off": "…set the run mode to Off",
           "guard_windows": "Refuse to start the fan when every window is closed",
           "guard_alarm_entity": "Refuse to start unless this alarm panel…",
-          "guard_alarm_states": "…is in one of these states"
+          "guard_alarm_states": "…is in one of these states",
+          "windows_run_mode_off": "Windows: also set the run mode to Off right away"
         },
         "data_description": {
           "windows_label": "Window sensors with this label (binary sensors and covers). Unavailable sensors are skipped.",
           "too_warm_margin": "Uses the combined temperatures. Acts when it becomes too warm while the fan runs.",
-          "guard_windows": "Applies to starts from Home Assistant (the fan, the speed number, programs). A start at the wall control is stopped by the window stop instead."
+          "guard_windows": "Applies to starts from Home Assistant (the fan, the speed number, programs). A start at the wall control is stopped by the window stop instead.",
+          "windows_run_mode_off": "Otherwise the run mode goes Off after the fan-stop delay below (if that is on)."
         }
       },
       "shades": {
         "title": "Shades",
-        "description": "Shades to open for airflow when the run mode is turned on, and shades to close after the fan stops. The Open shades and Close shades buttons use the same lists.",
+        "description": "Shades to open for airflow when the run mode is turned on, and shades to close after the fan stops, each with its position. The Open shades and Close shades buttons use the same lists.",
         "data": {
           "open_shades": "Shades to open (and position)",
           "open_when": "Open them when the run mode is turned on",
-          "close_shades": "Shades to close",
+          "close_shades": "Shades to close (and position)",
           "close_when": "After the fan stops",
           "ask_timeout": "Wait for an answer for"
         },
         "data_description": {
-          "close_when": "Ask sends a notification with a Close shades button to the notification targets."
+          "close_when": "Ask sends a notification with a Close shades button to the notification targets.",
+          "open_shades": "Add each shade and the position to move it to (100 = fully open).",
+          "close_shades": "Position 0 closes the shade; a higher one moves it there instead."
         }
       },
       "alarm": {
@@ -166,11 +176,23 @@
           "notify_targets": "Send notifications to",
           "notify_safety": "Notify on a safety stop",
           "notify_bypass": "Notify when a bypass switch is turned on or restored",
-          "notify_blocked": "Notify when a start is refused"
+          "notify_blocked": "Notify when a start is refused",
+          "text_safety_title": "Safety stop: title",
+          "text_safety": "Safety stop: message",
+          "text_blocked_title": "Start refused: title",
+          "text_blocked": "Start refused: message",
+          "text_bypass_on_title": "Bypass turned on: title",
+          "text_bypass_on": "Bypass turned on: message",
+          "text_bypass_restored_title": "Bypass restored: title",
+          "text_bypass_restored": "Bypass restored: message",
+          "text_ask_title": "Close shades question: title",
+          "text_ask": "Close shades question: message",
+          "text_ask_button": "Close shades question: button"
         },
         "data_description": {
           "notify_targets": "Notify actions, e.g. notify.parent_phones. Used for these messages and the close-shades question."
-        }
+        },
+        "description": "Where notifications go, which are sent, and their texts. In a text, {reason}, {run_mode} and {entity} are filled in."
       },
       "actions": {
         "title": "Extra actions",
@@ -335,6 +357,8 @@
     "manual_start": {
       "options": {
         "constant": "Set the run mode to Constant",
+        "multi": "Set the run mode to Multi Speed",
+        "no_fan": "Set the run mode to No Fan",
         "nothing": "Nothing"
       }
     },

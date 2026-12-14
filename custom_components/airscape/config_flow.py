@@ -38,6 +38,8 @@ from .const import (
     CONF_DISARM_MODE,
     CONF_DISARM_SCRIPT,
     CONF_DISARM_SKIP_ENTITY,
+    CONF_DOOR_TIMEOUT,
+    CONF_FAILURES,
     CONF_FAN_STOP_DELAY,
     CONF_FAN_STOP_RUN_MODE_OFF,
     CONF_GUARD_ALARM_ENTITY,
@@ -67,10 +69,12 @@ from .const import (
     CONF_TOO_WARM_RUN_MODE_OFF,
     CONF_WAKE_CONSTANT,
     CONF_WAKE_MULTI_STEPS,
+    CONF_WAKE_ONLY_IF_RUNNING,
     CONF_WAKE_TIME,
     CONF_WINDOWS_DELAY,
     CONF_WINDOWS_ENTITIES,
     CONF_WINDOWS_LABEL,
+    CONF_WINDOWS_RUN_MODE_OFF,
     DEFAULT_MINIMUM_SPEED,
     DEFAULTS,
     DISARM_METHODS,
@@ -84,6 +88,7 @@ from .const import (
     RULES,
     RUN_MODES,
     SPEED_PRESETS,
+    TEXT_DEFAULTS,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -166,7 +171,15 @@ class AirscapeOptionsFlow(OptionsFlow):
 
     def _get(self, key: str) -> Any:
         value = self.config_entry.options.get(key, DEFAULTS.get(key))
-        return DEFAULTS.get(key) if value is None else value
+        if value is None:
+            return DEFAULTS.get(key)
+        if key in (CONF_OPEN_SHADES, CONF_CLOSE_SHADES):
+            # Older lists may hold plain entity IDs: show them as {entity, position}.
+            default = 100 if key == CONF_OPEN_SHADES else 0
+            value = [
+                {"entity": v, "position": default} if isinstance(v, str) else v for v in value
+            ]
+        return value
 
     def _save(self, user_input: dict[str, Any], keys: list[str]) -> ConfigFlowResult:
         """Store a page. A field left empty is stored as cleared."""
@@ -215,7 +228,7 @@ class AirscapeOptionsFlow(OptionsFlow):
     async def async_step_settings(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        keys = [CONF_MINIMUM_SPEED, CONF_SCAN_INTERVAL, CONF_MAX_SPEED]
+        keys = [CONF_MINIMUM_SPEED, CONF_SCAN_INTERVAL, CONF_MAX_SPEED, CONF_DOOR_TIMEOUT, CONF_FAILURES]
         if user_input is not None:
             return self._save({k: int(v) for k, v in user_input.items()}, keys)
         return self._form(
@@ -226,6 +239,8 @@ class AirscapeOptionsFlow(OptionsFlow):
                     MIN_SCAN_INTERVAL, MAX_SCAN_INTERVAL, UnitOfTime.SECONDS
                 ),
                 self._req(CONF_MAX_SPEED): _box(0, 10),
+                self._req(CONF_DOOR_TIMEOUT): _box(10, 600, UnitOfTime.SECONDS),
+                self._req(CONF_FAILURES): _box(1, 20),
             },
         )
 
@@ -272,7 +287,9 @@ class AirscapeOptionsFlow(OptionsFlow):
             CONF_CONSTANT_ONLY_IF_OFF,
             CONF_WAKE_TIME,
             CONF_WAKE_MULTI_STEPS,
+    CONF_WAKE_ONLY_IF_RUNNING,
             CONF_WAKE_CONSTANT,
+            CONF_WAKE_ONLY_IF_RUNNING,
             CONF_MANUAL_START,
         ]
         if user_input is not None:
@@ -289,6 +306,7 @@ class AirscapeOptionsFlow(OptionsFlow):
                 self._opt(CONF_WAKE_TIME): selector.TimeSelector(),
                 self._opt(CONF_WAKE_MULTI_STEPS): _steps(),
                 self._req(CONF_WAKE_CONSTANT): _choice(PRESET_NAMES, "preset"),
+                self._req(CONF_WAKE_ONLY_IF_RUNNING): selector.BooleanSelector(),
                 self._req(CONF_MANUAL_START): _choice(MANUAL_START_OPTIONS, "manual_start"),
             },
         )
@@ -300,6 +318,7 @@ class AirscapeOptionsFlow(OptionsFlow):
             CONF_WINDOWS_LABEL,
             CONF_WINDOWS_ENTITIES,
             CONF_WINDOWS_DELAY,
+            CONF_WINDOWS_RUN_MODE_OFF,
             CONF_TOO_WARM_MARGIN,
             CONF_TOO_WARM_DELAY,
             CONF_TOO_WARM_RUN_MODE_OFF,
@@ -322,6 +341,7 @@ class AirscapeOptionsFlow(OptionsFlow):
                     )
                 ),
                 self._req(CONF_WINDOWS_DELAY): _box(0, 600, UnitOfTime.SECONDS),
+                self._req(CONF_WINDOWS_RUN_MODE_OFF): selector.BooleanSelector(),
                 self._req(CONF_TOO_WARM_MARGIN): _box(-10, 30, unit, step=0.5),
                 self._req(CONF_TOO_WARM_DELAY): _box(0, 120, UnitOfTime.MINUTES),
                 self._req(CONF_TOO_WARM_RUN_MODE_OFF): selector.BooleanSelector(),
@@ -348,28 +368,9 @@ class AirscapeOptionsFlow(OptionsFlow):
         return self._form(
             "shades",
             {
-                self._opt(CONF_OPEN_SHADES): selector.ObjectSelector(
-                    selector.ObjectSelectorConfig(
-                        multiple=True,
-                        label_field="entity",
-                        fields={
-                            "entity": {
-                                "required": True,
-                                "selector": {"entity": {"domain": "cover"}},
-                            },
-                            "position": {
-                                "required": True,
-                                "selector": {
-                                    "number": {"min": 0, "max": 100, "unit_of_measurement": "%"}
-                                },
-                            },
-                        },
-                    )
-                ),
+                self._opt(CONF_OPEN_SHADES): _shades(100),
                 self._req(CONF_OPEN_WHEN): _choice(OPEN_WHEN, "open_when"),
-                self._opt(CONF_CLOSE_SHADES): selector.EntitySelector(
-                    selector.EntitySelectorConfig(domain="cover", multiple=True)
-                ),
+                self._opt(CONF_CLOSE_SHADES): _shades(0),
                 self._req(CONF_CLOSE_WHEN): _choice(CLOSE_WHEN, "close_when"),
                 self._req(CONF_ASK_TIMEOUT): _box(1, 120, UnitOfTime.MINUTES),
             },
@@ -382,6 +383,8 @@ class AirscapeOptionsFlow(OptionsFlow):
             CONF_DISARM_METHOD,
             CONF_DISARM_MODE,
             CONF_DISARM_SKIP_ENTITY,
+    CONF_DOOR_TIMEOUT,
+    CONF_FAILURES,
             CONF_ALARM_PANEL,
             CONF_ALARM_CODE,
             CONF_DISARM_SCRIPT,
@@ -416,7 +419,13 @@ class AirscapeOptionsFlow(OptionsFlow):
     async def async_step_notifications(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        keys = [CONF_NOTIFY_TARGETS, CONF_NOTIFY_SAFETY, CONF_NOTIFY_BYPASS, CONF_NOTIFY_BLOCKED]
+        keys = [
+            CONF_NOTIFY_TARGETS,
+            CONF_NOTIFY_SAFETY,
+            CONF_NOTIFY_BYPASS,
+            CONF_NOTIFY_BLOCKED,
+            *TEXT_DEFAULTS,
+        ]
         if user_input is not None:
             return self._save(user_input, keys)
         services = sorted(
@@ -433,6 +442,7 @@ class AirscapeOptionsFlow(OptionsFlow):
                 self._req(CONF_NOTIFY_SAFETY): selector.BooleanSelector(),
                 self._req(CONF_NOTIFY_BYPASS): selector.BooleanSelector(),
                 self._req(CONF_NOTIFY_BLOCKED): selector.BooleanSelector(),
+                **{self._req(key): selector.TextSelector() for key in TEXT_DEFAULTS},
             },
         )
 
@@ -524,6 +534,32 @@ def _choice(options: list[str], translation_key: str) -> selector.SelectSelector
             options=options,
             mode=selector.SelectSelectorMode.DROPDOWN,
             translation_key=translation_key,
+        )
+    )
+
+
+def _shades(default_position: int) -> selector.ObjectSelector:
+    """A list of shades, each with the position to move it to (0 = closed, 100 = open)."""
+    return selector.ObjectSelector(
+        selector.ObjectSelectorConfig(
+            multiple=True,
+            label_field="entity",
+            fields={
+                "entity": {"required": True, "selector": {"entity": {"domain": "cover"}}},
+                "position": {
+                    "required": True,
+                    "default": default_position,
+                    "selector": {
+                        "number": {
+                            "min": 0,
+                            "max": 100,
+                            "step": 1,
+                            "unit_of_measurement": "%",
+                            "mode": "slider",
+                        }
+                    },
+                },
+            },
         )
     )
 

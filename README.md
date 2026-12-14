@@ -95,6 +95,121 @@ Settings → Devices & services → Airscape (Ltek) → **Configure**:
 
 To change the fan's address, use **Reconfigure** on the integration.
 
+### All settings
+
+In a notification text, `{reason}`, `{run_mode}` and `{entity}` are filled in.
+
+Every setting, by page, with its default. A field left empty is off or unused.
+
+**Fan settings**
+
+| Setting | Default |
+|---|---|
+| Minimum speed | 1 |
+| Poll interval | 5 s |
+| Highest speed | 0 (from the model) |
+| Wait for the doors to open for at most | 90 s |
+| Unavailable after this many failed polls in a row | 3 |
+
+**Temperatures**
+
+| Setting | Default |
+|---|---|
+| Indoor sensors | — |
+| Indoor: combine by | Average |
+| Outdoor sensors | — |
+| Outdoor: combine by | Average |
+| Cooling available: outside cooler by at least | 2.0 |
+| Cooling available: outside at or below | — |
+
+**Programs (Multi Speed, Constant, Wake)**
+
+| Setting | Default |
+|---|---|
+| Start when this entity… | — |
+| …has this state | — |
+| …for | 30 min |
+| Also start when the run mode is turned on while that state already holds | off |
+| Multi Speed steps | Low speed +0 min · Medium speed +15 min · High speed +30 min |
+| Constant: only set the speed if the fan is off | on |
+| Wake time | — |
+| Wake steps (Multi Speed) | Medium speed +0 min · Low speed +30 min |
+| Wake speed (Constant) | Low speed |
+| When the fan is started while the run mode is Off | Set the run mode to Constant |
+| Wake: only wind down a fan that is running | on |
+
+**Safety stops and start checks**
+
+| Setting | Default |
+|---|---|
+| Windows (label) | — |
+| Windows (entities) | — |
+| Stop when every window has been closed for | 3 s |
+| Windows: also set the run mode to Off right away | off |
+| Too warm: outside warmer than inside by more than | 0.0 |
+| Too warm: for | 5 min |
+| Too warm: also set the run mode to Off | on |
+| When the fan has been off for | 30 s |
+| …set the run mode to Off | on |
+| Refuse to start the fan when every window is closed | on |
+| Refuse to start unless this alarm panel… | — |
+| …is in one of these states | Disarmed |
+
+**Shades**
+
+| Setting | Default |
+|---|---|
+| Shades to open (and position) | — |
+| Open them when the run mode is turned on | Always |
+| Shades to close (and position) | — |
+| After the fan stops | Ask first |
+| Wait for an answer for | 5 min |
+
+**Alarm and bypass**
+
+| Setting | Default |
+|---|---|
+| When the run mode is turned on, disarm with | Nothing |
+| House mode to set | Disarmed |
+| Skip if this entity already has that state | — |
+| Alarm panel | — |
+| Alarm code | — |
+| Script | — |
+| Keep on while the run mode isn't Off | — |
+| Keep on while the run mode isn't Off or the fan runs | — |
+
+**Notifications**
+
+| Setting | Default |
+|---|---|
+| Send notifications to | — |
+| Notify on a safety stop | on |
+| Notify when a bypass switch is turned on or restored | on |
+| Notify when a start is refused | on |
+| Safety stop: title | Airscape turned off |
+| Safety stop: message | Reason: {reason} |
+| Start refused: title | Airscape start blocked |
+| Start refused: message | {reason} |
+| Bypass turned on: title | Airscape - bypass on |
+| Bypass turned on: message | {entity} turned on - run mode {run_mode} |
+| Bypass restored: title | Airscape - bypass restored |
+| Bypass restored: message | {entity} was turned off while run mode is {run_mode}. Turned back on. |
+| Close shades question: title | Airscape off - close the shades? |
+| Close shades question: message | The fan has stopped ({reason}). |
+| Close shades question: button | Close shades |
+
+**Extra actions**
+
+| Setting | Default |
+|---|---|
+| Run mode turned on | none |
+| Run mode turned off | none |
+| Fan started | none |
+| Fan stopped (after the delay) | none |
+| Safety stop | none |
+| Cooling available | none |
+| Start refused | none |
+
 ## Events and extra actions
 
 Each of these is fired as an `airscape_event` event, and can run the actions you set on the

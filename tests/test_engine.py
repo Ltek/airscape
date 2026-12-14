@@ -352,7 +352,10 @@ async def test_shade_buttons(hass, fan_http) -> None:
     opened = async_mock_service(hass, "cover", "set_cover_position")
     closed = async_mock_service(hass, "cover", "close_cover")
     await _setup(hass, open_shades=[{"entity": "cover.kitchen", "position": 40}],
-                 close_shades=["cover.kitchen", "cover.den"], open_when="never")
+                 close_shades=[{"entity": "cover.kitchen", "position": 0},
+                               {"entity": "cover.den", "position": 0},
+                               {"entity": "cover.bath", "position": 25}],
+                 open_when="never")
     await hass.services.async_call(
         "button", "press", {"entity_id": "button.airscape_3400_whf_open_shades"}, blocking=True
     )
@@ -361,6 +364,7 @@ async def test_shade_buttons(hass, fan_http) -> None:
     )
     assert opened[0].data == {"entity_id": "cover.kitchen", "position": 40}
     assert closed[0].data == {"entity_id": ["cover.kitchen", "cover.den"]}
+    assert opened[1].data == {"entity_id": "cover.bath", "position": 25}
 
 
 async def test_fan_stop_asks_to_close_the_shades(hass, fan_http, freezer, windows_open) -> None:
@@ -443,3 +447,51 @@ async def test_action_lists_and_events(hass, fan_http, windows_open) -> None:
     assert events[0].data["type"] == "run_mode_on"
     log = hass.states.get("sensor.airscape_3400_whf_activity").attributes["log"]
     assert any("run mode on actions" in line["text"] for line in log)
+
+
+async def test_windows_stop_can_set_the_run_mode_off_at_once(hass, fan_http, freezer,
+                                                            windows_open) -> None:
+    fan_http.fanspd = 3
+    await _setup(hass, windows_entities=[WINDOW], windows_delay=3, windows_run_mode_off=True,
+                 fan_stop_run_mode_off=False)
+    await _run_mode(hass, "Constant")
+    hass.states.async_set(WINDOW, "off")
+    await _tick(hass, freezer, seconds=4)
+    assert fan_http.fanspd == 0
+    assert hass.states.get(RUN_MODE).state == "Off"
+
+
+async def test_manual_start_can_choose_multi_speed(hass, fan_http, windows_open) -> None:
+    entry = await _setup(hass, manual_start="multi")
+    fan_http.fanspd = 2
+    await _poll(hass, entry)
+    assert hass.states.get(RUN_MODE).state == "Multi Speed"
+
+
+async def test_wake_can_start_a_fan_that_is_off(hass, fan_http, freezer, windows_open) -> None:
+    await hass.config.async_set_time_zone("America/Los_Angeles")
+    freezer.move_to("2026-07-01 04:59:00-07:00")
+    await _setup(hass, wake_time="05:00:00", wake_only_if_running=False,
+                 wake_constant="medium")
+    await _run_mode(hass, "Constant")
+    await _tick(hass, freezer, minutes=1)
+    assert fan_http.fanspd == 5
+
+
+async def test_notification_texts_come_from_the_options(hass, fan_http, freezer,
+                                                        windows_open) -> None:
+    notify = async_mock_service(hass, "notify", "phones")
+    fan_http.fanspd = 3
+    await _setup(hass, windows_entities=[WINDOW], windows_delay=0,
+                 notify_targets=["notify.phones"],
+                 text_safety_title="WHF stopped", text_safety="{reason} ({run_mode})")
+    hass.states.async_set(WINDOW, "off")
+    await hass.async_block_till_done()
+    assert notify[0].data == {"title": "WHF stopped", "message": "All windows closed (Off)"}
+
+
+async def test_failed_polls_before_unavailable_is_an_option(hass, fan_http, freezer) -> None:
+    await _setup(hass, failures_before_unavailable=1)
+    fan_http.fail_next = 1
+    await _tick(hass, freezer, seconds=10)
+    assert hass.states.get(FAN).state == "unavailable"

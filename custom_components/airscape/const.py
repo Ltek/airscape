@@ -13,15 +13,13 @@ EVENT = "airscape_event"
 CONF_MINIMUM_SPEED = "minimum_speed"
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_MAX_SPEED = "max_speed"  # 0 = from the model
+CONF_DOOR_TIMEOUT = "door_timeout"  # seconds
+CONF_FAILURES = "failures_before_unavailable"
 
 DEFAULT_MINIMUM_SPEED = 1
 DEFAULT_SCAN_INTERVAL = 5
 MIN_SCAN_INTERVAL = 5
 MAX_SCAN_INTERVAL = 3600
-
-# A poll may fail now and then (the fan drops a request while busy). Entities only go
-# unavailable after this many failures in a row.
-FAILURES_BEFORE_UNAVAILABLE = 3
 
 # --- Run modes ------------------------------------------------------------------------------
 # The state is the label itself, so automations and templates that compared the old
@@ -60,13 +58,15 @@ CONF_CONSTANT_ONLY_IF_OFF = "constant_only_if_off"
 CONF_WAKE_TIME = "wake_time"
 CONF_WAKE_MULTI_STEPS = "wake_multi_steps"
 CONF_WAKE_CONSTANT = "wake_constant"
+CONF_WAKE_ONLY_IF_RUNNING = "wake_only_if_running"
 CONF_MANUAL_START = "manual_start"
-MANUAL_START_OPTIONS = ["constant", "nothing"]
+MANUAL_START_OPTIONS = ["constant", "multi", "no_fan", "nothing"]
 
 # --- Safety ---------------------------------------------------------------------------------
 CONF_WINDOWS_LABEL = "windows_label"
 CONF_WINDOWS_ENTITIES = "windows_entities"
 CONF_WINDOWS_DELAY = "windows_delay"  # seconds
+CONF_WINDOWS_RUN_MODE_OFF = "windows_run_mode_off"
 CONF_TOO_WARM_MARGIN = "too_warm_margin"
 CONF_TOO_WARM_DELAY = "too_warm_delay"  # minutes
 CONF_TOO_WARM_RUN_MODE_OFF = "too_warm_run_mode_off"
@@ -87,7 +87,7 @@ ALARM_STATES = [
 # --- Shades ---------------------------------------------------------------------------------
 CONF_OPEN_SHADES = "open_shades"  # [{entity, position}]
 CONF_OPEN_WHEN = "open_when"
-CONF_CLOSE_SHADES = "close_shades"  # [entity]
+CONF_CLOSE_SHADES = "close_shades"  # [{entity, position}]; 0 = closed
 CONF_CLOSE_WHEN = "close_when"
 CONF_ASK_TIMEOUT = "ask_timeout"  # minutes
 OPEN_WHEN = ["always", "after_sunset", "never"]
@@ -111,6 +111,33 @@ CONF_NOTIFY_TARGETS = "notify_targets"
 CONF_NOTIFY_SAFETY = "notify_safety"
 CONF_NOTIFY_BYPASS = "notify_bypass"
 CONF_NOTIFY_BLOCKED = "notify_blocked"
+# Texts. Placeholders: {reason} {run_mode} {entity}
+CONF_TEXT_SAFETY_TITLE = "text_safety_title"
+CONF_TEXT_SAFETY = "text_safety"
+CONF_TEXT_BLOCKED_TITLE = "text_blocked_title"
+CONF_TEXT_BLOCKED = "text_blocked"
+CONF_TEXT_BYPASS_ON_TITLE = "text_bypass_on_title"
+CONF_TEXT_BYPASS_ON = "text_bypass_on"
+CONF_TEXT_BYPASS_RESTORED_TITLE = "text_bypass_restored_title"
+CONF_TEXT_BYPASS_RESTORED = "text_bypass_restored"
+CONF_TEXT_ASK_TITLE = "text_ask_title"
+CONF_TEXT_ASK = "text_ask"
+CONF_TEXT_ASK_BUTTON = "text_ask_button"
+TEXT_DEFAULTS = {
+    CONF_TEXT_SAFETY_TITLE: "Airscape turned off",
+    CONF_TEXT_SAFETY: "Reason: {reason}",
+    CONF_TEXT_BLOCKED_TITLE: "Airscape start blocked",
+    CONF_TEXT_BLOCKED: "{reason}",
+    CONF_TEXT_BYPASS_ON_TITLE: "Airscape - bypass on",
+    CONF_TEXT_BYPASS_ON: "{entity} turned on - run mode {run_mode}",
+    CONF_TEXT_BYPASS_RESTORED_TITLE: "Airscape - bypass restored",
+    CONF_TEXT_BYPASS_RESTORED: (
+        "{entity} was turned off while run mode is {run_mode}. Turned back on."
+    ),
+    CONF_TEXT_ASK_TITLE: "Airscape off - close the shades?",
+    CONF_TEXT_ASK: "The fan has stopped ({reason}).",
+    CONF_TEXT_ASK_BUTTON: "Close shades",
+}
 
 # --- Action lists ---------------------------------------------------------------------------
 EVENT_TYPES = [
@@ -129,6 +156,8 @@ DEFAULTS: dict[str, Any] = {
     CONF_MINIMUM_SPEED: DEFAULT_MINIMUM_SPEED,
     CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL,
     CONF_MAX_SPEED: 0,
+    CONF_DOOR_TIMEOUT: 90,
+    CONF_FAILURES: 3,
     CONF_INDOOR_SENSORS: [],
     CONF_INDOOR_RULE: "average",
     CONF_OUTDOOR_SENSORS: [],
@@ -151,10 +180,12 @@ DEFAULTS: dict[str, Any] = {
         {"speed": "low", "after": 30},
     ],
     CONF_WAKE_CONSTANT: "low",
+    CONF_WAKE_ONLY_IF_RUNNING: True,
     CONF_MANUAL_START: "constant",
     CONF_WINDOWS_LABEL: None,
     CONF_WINDOWS_ENTITIES: [],
     CONF_WINDOWS_DELAY: 3,
+    CONF_WINDOWS_RUN_MODE_OFF: False,
     CONF_TOO_WARM_MARGIN: 0.0,
     CONF_TOO_WARM_DELAY: 5,
     CONF_TOO_WARM_RUN_MODE_OFF: True,
@@ -180,6 +211,7 @@ DEFAULTS: dict[str, Any] = {
     CONF_NOTIFY_SAFETY: True,
     CONF_NOTIFY_BYPASS: True,
     CONF_NOTIFY_BLOCKED: True,
+    **TEXT_DEFAULTS,
     **{f"{ACTION_PREFIX}{t}": [] for t in EVENT_TYPES},
 }
 

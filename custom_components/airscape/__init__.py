@@ -13,9 +13,11 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import AirscapeClient, AirscapeError
 from .const import (
+    CONF_DOOR_TIMEOUT,
     CONF_MAX_SPEED,
     CONF_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULTS,
     DOMAIN,
 )
 from .coordinator import AirscapeCoordinator
@@ -42,6 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AirscapeConfigEntry) -> 
         session=async_get_clientsession(hass),
         host=entry.data[CONF_HOST],
         max_speed_override=int(entry.options.get(CONF_MAX_SPEED, 0)) or None,
+        door_timeout=float(entry.options.get(CONF_DOOR_TIMEOUT, DEFAULTS[CONF_DOOR_TIMEOUT])),
     )
     try:
         await client.async_get_status()

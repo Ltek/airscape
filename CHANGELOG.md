@@ -64,6 +64,9 @@ integration in place.
   started/stopped, safety stop, cooling available, start refused.
 - **Activity** sensor: the integration's own log.
 
+**Settings**
+- Every value the integration uses can be set under **Configure**: delays, margins, steps, shade lists with a position for each shade (opening and closing), what a manual start does, whether Wake may start a fan, whether the window stop sets the run mode Off, the door wait, failed polls before unavailable, and every notification text. The README lists them all with their defaults.
+
 **Setup**
 - The same fan can't be added twice. Older entries get the fan's MAC as their ID. **Reconfigure**
   changes the fan's address.
