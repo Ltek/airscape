@@ -347,6 +347,8 @@ class AirscapePanel extends HTMLElement {
 
   /** A section that folds. All start closed; what's opened stays open on redraws; one with an error opens itself. */
   _fold(title, inner, summary = "") {
+    // The Overview tab is a status page: its sections are always open, with no fold.
+    if (this._tab === "overview") return `<div class="hc fold"><h2 class="fold-title"><span class="ft">${title}</span>${summary ? `<span class="fsum">${summary}</span>` : ""}</h2>${inner}</div>`;
     const key = `${this._tab}:${title.replace(/<[^>]*>/g, "")}`;
     (this._foldKeys ||= []).push(key);
     const open = this._openCards?.has(key) || inner.includes('class="errtxt');
@@ -359,6 +361,7 @@ class AirscapePanel extends HTMLElement {
   }
   _foldBar() {
     this._foldKeys = [];
+    if (this._tab === "overview") return "";
     return `<div class="foldbar"><button class="linkbtn" data-act="fold-all" data-v="1">Expand all</button> · <button class="linkbtn" data-act="fold-all" data-v="0">Collapse all</button></div>`;
   }
 

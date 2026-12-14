@@ -6,8 +6,9 @@
   Uses your Home Assistant location; the page shows when the next wake is.
 - The **Programs** tab is now **Actions**, and the extra actions moved into it: Sleep, Wake, Starting by hand, then
   one section for each event's extra actions (marked *set* when it has some). The Extra Actions tab is gone.
-- Every section on every tab folds, and all start folded, each showing a one-line summary. *Expand all* /
-  *Collapse all* at the top of each tab. A section with a setting that needs fixing opens itself.
+- Every section on the setting tabs folds, and all start folded, each showing a one-line summary. *Expand all* /
+  *Collapse all* at the top of each tab. A section with a setting that needs fixing opens itself. The Overview
+  tab always shows everything.
 
 ## v2026.12.14.3
 
