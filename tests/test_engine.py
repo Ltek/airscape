@@ -185,7 +185,7 @@ async def test_windows_stop_is_skipped_when_its_switch_is_off(hass, fan_http, fr
     await _setup(hass, windows_entities=[WINDOW], windows_delay=3)
     await hass.services.async_call(
         "switch", "turn_off",
-        {"entity_id": "switch.airscape_3400_whf_stop_when_windows_close"}, blocking=True,
+        {"entity_id": "switch.airscape_3400_whf_window_stop"}, blocking=True,
     )
     hass.states.async_set(WINDOW, "off")
     await _tick(hass, freezer, seconds=5)

@@ -82,7 +82,7 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 | **Program** | A sequence of speed steps run by the integration: the sleep program and the wake steps. |
 | **Sleep program** | Starts when an entity (e.g. your house mode) has a state (Sleep) for a time (30 minutes). |
 | **Wake** | At a set time, or at dawn or sunrise, winds a running fan down. |
-| **Safety stop** | The integration turns the fan off: every window closed, or too warm outside. |
+| **Window stop / Temperature stop** | The integration turns the fan off: every window closed (a safety stop), or warmer outside than in (a temperature stop). |
 | **Start check** | The integration refuses to start the fan: every window closed, or the alarm not in an allowed state. |
 | **Indoor / Outdoor** | A temperature combined from the sensors you choose. |
 | **Cooling available** | Outside is cooler than inside by your margin. |
@@ -102,7 +102,7 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 | **Wake** | A time, dawn or sunrise (with minutes before or after); wake steps for Multi Speed, a speed for Constant; can start the fan or only slow it |
 | **Never restarted** | A program stops on a run-mode change, a safety stop or the fan being turned off, and never starts the fan again |
 | **Window stop** | Every window closed for N seconds; a label and/or a list; unavailable sensors skipped |
-| **Too-warm stop** | Outside warmer than inside by a margin for N minutes; can set the run mode Off |
+| **Temperature stop** | Outside warmer than inside by a margin for N minutes; can set the run mode Off |
 | **Start checks** | Windows, and optionally an alarm panel's state |
 | **After the fan stops** | Run mode Off after N seconds; shades closed, or a notification asks first |
 | **Temperatures** | Groups of sensors; average, highest, lowest, median or first available; °C and °F converted |
@@ -142,14 +142,14 @@ chimney or a gas appliance's flue.
 
 - **Windows** — when every window (a label and/or a list of sensors) has been closed for a few seconds, the fan stops.
   A sensor that is unavailable is skipped.
-- **Too warm** — when outside has been warmer than inside (plus a margin) for a set time, the fan stops and, by
+- **Temperature stop** — when outside has been warmer than inside (plus a margin) for a set time, the fan stops and, by
   default, the run mode goes Off.
 - **Start checks** — a start from Home Assistant is refused when every window is closed, and optionally unless an
   alarm panel is in an allowed state. A start at the wall control with every window closed is stopped by the window
   stop.
 - **After the fan stops** (30 s by default) — the run mode goes Off, and the shades close or you are asked first.
 
-Each stop has a switch to turn it off (**Stop when windows close**, **Stop when too warm**). Every stop is recorded
+Each stop has a switch to turn it off (**Window stop**, **Temperature stop**). Every stop is recorded
 in **Last stop** and **Activity**, and can send a notification.
 
 ---
@@ -182,7 +182,7 @@ in **Last stop** and **Activity**, and can send a notification.
 | **Program** | What runs now and its next step. |
 | **Last stop** | Why the fan last stopped: at the fan, in Home Assistant, timer, windows closed, too warm. |
 | **Activity** | The newest line of the integration's log; the last 20 in the `log` attribute. |
-| **Stop when windows close / Stop when too warm** | Turn each safety stop on or off. |
+| **Window stop / Temperature stop** | Turn each stop on or off. |
 | **Add time** | Adds an hour to the shut-off timer (the fan must be running). |
 | **Open shades / Close shades** | Act on the shade lists. |
 | **Inside / Outside temperature, Door moving, Interlock 1 / 2, Setpoint** | From the fan; off by default. |
@@ -201,9 +201,9 @@ summary); *Expand all* opens a whole tab. To change the fan's address, use **Rec
 | Tab | What's on it |
 |---|---|
 | **Overview** | Status and controls only: the fan, run mode, speed, Open / Close shades, Add an hour, the house temperatures and windows, and the History Log (folded) |
-| **Run Mode** | Set once, rarely changed: the speed presets and safety-stop switches (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start, the indoor and outdoor sensors, Cooling available and its actions |
+| **Run Mode** | Set once, rarely changed. **Modes**: the speed presets (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start. **Temperatures**: the indoor and outdoor sensors, Cooling available and its actions |
 | **Starting** | Start checks, Open shades, Disarm, Bypass switches, and the actions for Run mode turned on, Fan started and Start refused |
-| **Stopping** | The window and too-warm stops, After the fan stops, Close shades, and the actions for Safety stop, Fan stopped and Run mode turned off |
+| **Stopping** | The window stop and the temperature stop (each with its on/off switch), After the fan stops, Close shades, and the actions for Safety stop, Fan stopped and Run mode turned off |
 | **Notifications** | Targets; then each alert (off, once or repeating) with its Notification Strings |
 | **Settings** | The fan's connection, the sidebar, and **export and import** of every setting |
 

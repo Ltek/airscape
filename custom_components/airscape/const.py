@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 DOMAIN = "airscape"
-VERSION = "2026.12.15.5"
+VERSION = "2026.12.15.6"
 
 EVENT = "airscape_event"
 

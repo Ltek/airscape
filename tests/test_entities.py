@@ -177,13 +177,13 @@ async def test_old_entries_get_a_unique_id_and_lose_the_bad_connection(hass, fan
 
 async def test_safety_switch_is_restored(hass, entry, fan_http) -> None:
     mock_restore_cache_with_extra_data(
-        hass, [(State("switch.airscape_3400_whf_stop_when_too_warm", "off"), {})]
+        hass, [(State("switch.airscape_3400_whf_temperature_stop", "off"), {})]
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert hass.states.get("switch.airscape_3400_whf_stop_when_too_warm").state == "off"
-    assert hass.states.get("switch.airscape_3400_whf_stop_when_windows_close").state == "on"
+    assert hass.states.get("switch.airscape_3400_whf_temperature_stop").state == "off"
+    assert hass.states.get("switch.airscape_3400_whf_window_stop").state == "on"
 
 
 async def test_diagnostics_hide_the_alarm_code(hass, fan_http) -> None:

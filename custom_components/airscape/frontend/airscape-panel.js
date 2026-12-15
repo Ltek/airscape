@@ -17,8 +17,8 @@ const LABEL = {
   action_how: { yaml: "Write actions", script: "Run a script", automation: "Run an automation" },
   disarm_methods: { none: "Nothing", house_modes: "House Modes", alarm_panel: "Alarm panel", script: "A script" },
   alarm_states: { disarmed: "Disarmed", armed_home: "Armed home", armed_away: "Armed away", armed_night: "Armed night", armed_vacation: "Armed vacation", armed_custom_bypass: "Armed custom bypass" },
-  events: { run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", fan_started: "Fan started", fan_stopped: "Fan stopped (after the delay)", safety_stop: "Safety stop", cooling_available: "Cooling available", start_blocked: "Start refused" },
-  alerts: { safety: "Safety stop", blocked: "Start refused", cooling: "Cooling available", bypass: "Bypass: run-mode switches", bypass_fan: "Bypass: run-mode-or-fan switches", fan_started: "Fan started", fan_stopped: "Fan stopped", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off" },
+  events: { run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", fan_started: "Fan started", fan_stopped: "Fan stopped (after the delay)", safety_stop: "Window or temperature stop", cooling_available: "Cooling available", start_blocked: "Start refused" },
+  alerts: { safety: "Window or temperature stop", blocked: "Start refused", cooling: "Cooling available", bypass: "Bypass: run-mode switches", bypass_fan: "Bypass: run-mode-or-fan switches", fan_started: "Fan started", fan_stopped: "Fan stopped", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off" },
 };
 const TABS = [["overview", "Overview"], ["runmode", "Run Mode"], ["starting", "Starting"], ["stopping", "Stopping"],
   ["notifications", "Notifications"], ["settings", "Settings"]];
@@ -436,7 +436,10 @@ class AirscapePanel extends HTMLElement {
     return this._card(LABEL.events[t] || t, intro, rows + this._yourActions(t), [summary, this._actionsSummary(t)].filter(Boolean).join(" "));
   }
 
-  // ---- Run Mode: the run modes and temperatures, set once and rarely changed
+  /** A part inside a panel: a heading, an optional introduction, its rows. */
+  _sub(title, intro, rows) { return this._subh(title) + (intro ? `<div class="fold-intro muted">${intro}</div>` : "") + rows; }
+
+  // ---- Run Mode: two panels, Modes and Temperatures, set once and rarely changed
   _renderRunMode() {
     const ch = this._state.choices, e = this._state.engine || {};
     const maxs = this._state.fan.max_speed || 10;
@@ -447,46 +450,41 @@ class AirscapePanel extends HTMLElement {
       : `${LABEL.wake_when[ww]}${Number(this._val("wake_offset")) ? ` ${Number(this._val("wake_offset")) > 0 ? "+" : ""}${this._val("wake_offset")} min` : ""}`;
     const temp = (s) => this._isTemp(s);
     const presets = ch.speed_presets.map((k) => `${LABEL.presets[k.replace("_speed", "")].replace(" speed", "")} ${e.presets?.[k] ?? "?"}`).join(" · ");
-    return this._card("Speed presets", "The speeds Sleep and Wake use. A change applies at once.",
-      SROW("Presets", "", `<div class="presets">${ch.speed_presets.map((k) => `<label>${esc(LABEL.presets[k.replace("_speed", "")])}<input type="number" min="1" max="${maxs}" data-preset="${k}" value="${esc(e.presets?.[k] ?? "")}"></label>`).join("")}</div>`),
-      esc(presets))
-    + this._card("Safety stops", "Turn a stop off only while you need to (e.g. testing). A change applies at once. What each stop does is on the Stopping tab.",
-      SROW("Stop when windows close", "", SWITCH(`data-safety="safety_windows"`, e.safety?.safety_windows !== false, "Stop when windows close"))
-      + SROW("Stop when too warm", "", SWITCH(`data-safety="safety_too_warm"`, e.safety?.safety_too_warm !== false, "Stop when too warm")),
-      `windows ${e.safety?.safety_windows !== false ? "on" : "<b>off</b>"} · too warm ${e.safety?.safety_too_warm !== false ? "on" : "<b>off</b>"}`)
-    + this._card("Sleep (Multi Speed and Constant)", "Runs when the run mode is <b>Multi Speed</b> or <b>Constant</b> and the entity below has the state for the delay. Any run-mode change, safety stop or fan stop cancels it, and it never restarts the fan after a safety stop.",
-      SROW("Start when this entity…", "E.g. your house mode.", this._combo("program_entity", { placeholder: "Pick an entity…" }), this._err("program_entity"))
-      + SROW("…has this state", this._val("program_entity") ? `Now: <b>${esc(this._hass?.states?.[this._val("program_entity")]?.state ?? "?")}</b>` : "", this._text("program_state", "Sleep"), this._err("program_state"))
-      + SROW("…for", "", this._num("program_delay", { min: 0, max: 240, unit: "min" }), this._err("program_delay"))
-      + SROW("Also start when turned on late", "When the run mode is turned on while that state already holds (e.g. after going to bed).", this._bool("program_if_already", "Also start when turned on late"))
-      + SROW("Multi Speed steps", "Each step's minutes count from the step before.", this._steps("multi_steps"), this._err("multi_steps"), true)
-      + SROW("Constant: only if the fan is off", "Off: Constant also changes a fan that is already running.", this._bool("constant_only_if_off", "Constant only if off")),
-      `${esc(this._val("program_state") || "—")} +${esc(this._val("program_delay") ?? 0)} min · ${esc(steps("multi_steps"))}`)
-    + this._card("Wake", "The wake steps run then, winding the fan down for the morning.",
-      SROW("Wake at", "Dawn and sunrise use your Home Assistant location.", this._seg("wake_when", ch.wake_when, LABEL.wake_when))
-      + (ww === "time"
-        ? SROW("Time", "Empty: no wake steps.", `<input type="time" step="60" data-k="wake_time" data-type="time" value="${esc((this._val("wake_time") || "").slice(0, 5))}">`, this._err("wake_time"))
-        : SROW("Minutes before (−) or after (+)", nextWake ? `Next: <b>${esc(nextWake)}</b> (after saving)` : "E.g. −30 for half an hour before.", this._num("wake_offset", { min: -180, max: 180, unit: "min" }), this._err("wake_offset")))
-      + SROW("Wake steps (Multi Speed)", "", this._steps("wake_multi_steps"), this._err("wake_multi_steps"), true)
-      + SROW("Wake speed (Constant)", "", this._select("wake_constant", ch.presets, LABEL.presets))
-      + SROW("Only wind down a running fan", "Off: the wake steps also start a fan that is off (the start checks still apply).", this._bool("wake_only_if_running", "Only a running fan")),
-      `${esc(wakeAt)} · ${esc(steps("wake_multi_steps"))}`)
-    + this._card("Manual Start", "",
-      SROW("When the fan is started while the run mode is Off", "At the wall control or in Home Assistant.", this._select("manual_start", ch.manual_start, LABEL.manual_start)),
-      esc(LABEL.manual_start[this._val("manual_start")] || ""))
-    + this._card("Indoor", `Now: <b>${e.indoor ?? "—"}°</b>`,
-      SROW("Sensors", "Any number; unavailable ones are skipped.", this._combo("indoor_sensors", { domains: ["sensor"], multi: true, filter: temp }), this._err("indoor_sensors"))
-      + SROW("Combine by", "", this._seg("indoor_rule", ch.rules, LABEL.rules)),
-      `${e.indoor ?? "—"}° · ${esc(LABEL.rules[this._val("indoor_rule")] || "")} of ${(this._val("indoor_sensors") || []).length}`)
-    + this._card("Outdoor", `Now: <b>${e.outdoor ?? "—"}°</b>`,
-      SROW("Sensors", "With two or more, <b>Lowest</b> means one sunny sensor can't stop the fan.", this._combo("outdoor_sensors", { domains: ["sensor"], multi: true, filter: temp }), this._err("outdoor_sensors"))
-      + SROW("Combine by", "", this._seg("outdoor_rule", ch.rules, LABEL.rules)),
-      `${e.outdoor ?? "—"}° · ${esc(LABEL.rules[this._val("outdoor_rule")] || "")} of ${(this._val("outdoor_sensors") || []).length}`)
-    + this._card("Cooling available", "Says the evening is cool enough to run the fan: a sensor, a notification (Notifications tab) and your actions below.",
-      SROW("Outside cooler than inside by at least", "Ignored with no indoor sensors.", this._num("cooling_margin", { min: 0, max: 30, step: 0.5, unit: "°" }), this._err("cooling_margin"))
-      + SROW("And outside at or below", "Optional.", this._num("cooling_max_outdoor", { min: -40, max: 120, step: 0.5, unit: "°", placeholder: "any" }), this._err("cooling_max_outdoor"))
-      + this._yourActions("cooling_available"),
-      [`now: ${e.cooling_available == null ? "—" : e.cooling_available ? "yes" : "no"}`, this._actionsSummary("cooling_available")].join(" "));
+    const modes =
+      this._sub("Speed presets", "The speeds Sleep and Wake use. A change applies at once.",
+        SROW("Presets", "", `<div class="presets">${ch.speed_presets.map((k) => `<label>${esc(LABEL.presets[k.replace("_speed", "")])}<input type="number" min="1" max="${maxs}" data-preset="${k}" value="${esc(e.presets?.[k] ?? "")}"></label>`).join("")}</div>`))
+      + this._sub("Sleep (Multi Speed and Constant)", "Runs when the run mode is <b>Multi Speed</b> or <b>Constant</b> and the entity below has the state for the delay. Any run-mode change, stop or fan stop cancels it, and it never restarts the fan after a window or temperature stop.",
+        SROW("Start when this entity…", "E.g. your house mode.", this._combo("program_entity", { placeholder: "Pick an entity…" }), this._err("program_entity"))
+        + SROW("…has this state", this._val("program_entity") ? `Now: <b>${esc(this._hass?.states?.[this._val("program_entity")]?.state ?? "?")}</b>` : "", this._text("program_state", "Sleep"), this._err("program_state"))
+        + SROW("…for", "", this._num("program_delay", { min: 0, max: 240, unit: "min" }), this._err("program_delay"))
+        + SROW("Also start when turned on late", "When the run mode is turned on while that state already holds (e.g. after going to bed).", this._bool("program_if_already", "Also start when turned on late"))
+        + SROW("Multi Speed steps", "Each step's minutes count from the step before.", this._steps("multi_steps"), this._err("multi_steps"), true)
+        + SROW("Constant: only if the fan is off", "Off: Constant also changes a fan that is already running.", this._bool("constant_only_if_off", "Constant only if off")))
+      + this._sub("Wake", "The wake steps run then, winding the fan down for the morning.",
+        SROW("Wake at", "Dawn and sunrise use your Home Assistant location.", this._seg("wake_when", ch.wake_when, LABEL.wake_when))
+        + (ww === "time"
+          ? SROW("Time", "Empty: no wake steps.", `<input type="time" step="60" data-k="wake_time" data-type="time" value="${esc((this._val("wake_time") || "").slice(0, 5))}">`, this._err("wake_time"))
+          : SROW("Minutes before (−) or after (+)", nextWake ? `Next: <b>${esc(nextWake)}</b> (after saving)` : "E.g. −30 for half an hour before.", this._num("wake_offset", { min: -180, max: 180, unit: "min" }), this._err("wake_offset")))
+        + SROW("Wake steps (Multi Speed)", "", this._steps("wake_multi_steps"), this._err("wake_multi_steps"), true)
+        + SROW("Wake speed (Constant)", "", this._select("wake_constant", ch.presets, LABEL.presets))
+        + SROW("Only wind down a running fan", "Off: the wake steps also start a fan that is off (the start checks still apply).", this._bool("wake_only_if_running", "Only a running fan")))
+      + this._sub("Manual Start", "",
+        SROW("When the fan is started while the run mode is Off", "At the wall control or in Home Assistant.", this._select("manual_start", ch.manual_start, LABEL.manual_start)));
+    const temps =
+      this._sub("Indoor", `Now: <b>${e.indoor ?? "—"}°</b>`,
+        SROW("Sensors", "Any number; unavailable ones are skipped.", this._combo("indoor_sensors", { domains: ["sensor"], multi: true, filter: temp }), this._err("indoor_sensors"))
+        + SROW("Combine by", "", this._seg("indoor_rule", ch.rules, LABEL.rules)))
+      + this._sub("Outdoor", `Now: <b>${e.outdoor ?? "—"}°</b>`,
+        SROW("Sensors", "With two or more, <b>Lowest</b> means one sunny sensor can't stop the fan.", this._combo("outdoor_sensors", { domains: ["sensor"], multi: true, filter: temp }), this._err("outdoor_sensors"))
+        + SROW("Combine by", "", this._seg("outdoor_rule", ch.rules, LABEL.rules)))
+      + this._sub("Cooling available", `Says the evening is cool enough to run the fan: a sensor, a notification (Notifications tab) and your actions. Now: <b>${e.cooling_available == null ? "—" : e.cooling_available ? "yes" : "no"}</b>`,
+        SROW("Outside cooler than inside by at least", "Ignored with no indoor sensors.", this._num("cooling_margin", { min: 0, max: 30, step: 0.5, unit: "°" }), this._err("cooling_margin"))
+        + SROW("And outside at or below", "Optional.", this._num("cooling_max_outdoor", { min: -40, max: 120, step: 0.5, unit: "°", placeholder: "any" }), this._err("cooling_max_outdoor")))
+      + this._yourActions("cooling_available");
+    return this._card("Modes", "", modes,
+        `${esc(presets)} · Sleep ${esc(this._val("program_state") || "—")} +${esc(this._val("program_delay") ?? 0)} min · Wake ${esc(wakeAt)}`)
+      + this._card("Temperatures", "", temps,
+        [`${e.indoor ?? "—"}° in · ${e.outdoor ?? "—"}° out · cooling ${e.cooling_available == null ? "—" : e.cooling_available ? "yes" : "no"}`, this._actionsSummary("cooling_available")].join(" "));
   }
 
   // ---- Starting: what's checked and done when the fan or the run mode starts
@@ -529,18 +527,22 @@ class AirscapePanel extends HTMLElement {
     const ch = this._state.choices;
     const closes = (this._val("close_shades") || []).length;
     const wins = (this._val("windows_entities") || []).length + (this._val("windows_label") ? 1 : 0);
+    const sw = (k) => this._state.engine?.safety?.[k] !== false;
+    const onoff = (k) => (sw(k) ? "" : `<b class="warntxt">off</b> · `);
     return this._card("Window stop", "A whole house fan pulls air in through open windows; with every window shut it can pull air down a chimney or a gas appliance's flue. Unavailable sensors are skipped.",
-      SROW("Windows (label)", "Every binary sensor and cover with this label.", this._combo("windows_label", { kind: "label", placeholder: "Pick a label…" }), this._err("windows_label"))
+      SROW("On", "Turn it off only while you need to (e.g. testing). Applies at once.", SWITCH(`data-safety="safety_windows"`, sw("safety_windows"), "Window stop"))
+      + SROW("Windows (label)", "Every binary sensor and cover with this label.", this._combo("windows_label", { kind: "label", placeholder: "Pick a label…" }), this._err("windows_label"))
       + SROW("Windows (entities)", "And/or these.", this._combo("windows_entities", { domains: ["binary_sensor", "cover"], multi: true }), this._err("windows_entities"))
       + SROW("Stop when every window has been closed for", "", this._num("windows_delay", { min: 0, max: 600, unit: "s" }), this._err("windows_delay"))
       + SROW("Also set the run mode to Off right away", "Otherwise it goes Off after the fan-stop delay below.", this._bool("windows_run_mode_off", "Run mode Off")),
-      wins ? `${this._val("windows_label") ? `label ${esc(this._name("label", this._val("windows_label")))}` : ""}${this._val("windows_label") && (this._val("windows_entities") || []).length ? " + " : ""}${(this._val("windows_entities") || []).length ? `${(this._val("windows_entities") || []).length} sensor(s)` : ""} · ${esc(this._val("windows_delay") ?? 0)} s` : `<span class="warntxt">no windows set</span>`)
-    + this._card("Too-warm stop", `Uses the indoor and outdoor temperatures (Run Mode tab). Acts when it becomes too warm while the fan runs.`,
-      SROW("Outside warmer than inside by more than", "0: as soon as outside is warmer.", this._num("too_warm_margin", { min: -10, max: 30, step: 0.5, unit: "°" }), this._err("too_warm_margin"))
+      onoff("safety_windows") + (wins ? `${this._val("windows_label") ? `label ${esc(this._name("label", this._val("windows_label")))}` : ""}${this._val("windows_label") && (this._val("windows_entities") || []).length ? " + " : ""}${(this._val("windows_entities") || []).length ? `${(this._val("windows_entities") || []).length} sensor(s)` : ""} · ${esc(this._val("windows_delay") ?? 0)} s` : `<span class="warntxt">no windows set</span>`))
+    + this._card("Temperature stop", `Stops the fan when it's warmer outside than inside, so it doesn't pull warm air in. Uses the indoor and outdoor temperatures (Run Mode tab), and acts when it becomes too warm while the fan runs.`,
+      SROW("On", "Turn it off only while you need to. Applies at once.", SWITCH(`data-safety="safety_too_warm"`, sw("safety_too_warm"), "Temperature stop"))
+      + SROW("Outside warmer than inside by more than", "0: as soon as outside is warmer.", this._num("too_warm_margin", { min: -10, max: 30, step: 0.5, unit: "°" }), this._err("too_warm_margin"))
       + SROW("For", "How long it must stay too warm. 0: at once (one reading).", this._num("too_warm_delay", { min: 0, max: 120, unit: "min" }), this._err("too_warm_delay"))
       + SROW("Also set the run mode to Off", "", this._bool("too_warm_run_mode_off", "Run mode Off")),
-      `+${esc(this._val("too_warm_margin") ?? 0)}° for ${esc(this._val("too_warm_delay") ?? 0)} min`)
-    + this._card("After the fan stops", "Whatever stopped it: the wall control, the timer, a safety stop.",
+      `${onoff("safety_too_warm")}+${esc(this._val("too_warm_margin") ?? 0)}° for ${esc(this._val("too_warm_delay") ?? 0)} min`)
+    + this._card("After the fan stops", "Whatever stopped it: the wall control, the timer, the window or temperature stop.",
       SROW("When the fan has been off for", "", this._num("fan_stop_delay", { min: 0, max: 3600, unit: "s" }), this._err("fan_stop_delay"))
       + SROW("…set the run mode to Off", "The close-shades step below runs then too.", this._bool("fan_stop_run_mode_off", "Run mode Off")),
       `${esc(this._val("fan_stop_delay") ?? 0)} s${this._val("fan_stop_run_mode_off") ? " · run mode Off" : ""}`)
@@ -549,7 +551,7 @@ class AirscapePanel extends HTMLElement {
       + SROW("After the fan stops", "Ask first: a notification with a button, to the targets on the Notifications tab.", this._seg("close_when", ch.close_when, LABEL.close_when))
       + (this._val("close_when") === "ask" ? SROW("Wait for an answer for", "", this._num("ask_timeout", { min: 1, max: 120, unit: "min" }), this._err("ask_timeout")) : ""),
       `${closes} shade(s) · ${esc(LABEL.close_when[this._val("close_when")] || "")}`)
-    + this._event("safety_stop", "The window or too-warm stop turned the fan off.")
+    + this._event("safety_stop", "The window stop or the temperature stop turned the fan off.")
     + this._event("fan_stopped", "After the fan-stop delay, whatever stopped it.")
     + this._event("run_mode_off", "The run mode was set to Off: by you, a stop, or the fan-stop delay.");
   }
@@ -587,7 +589,7 @@ class AirscapePanel extends HTMLElement {
       + SROW("Acknowledge button", "On repeating alerts.", this._text("text_ack_button", "Acknowledge"))
       + `<div class="fold-intro muted">For richer alerts (camera snapshots, critical alerts, Android channels), make a Smart Repeating Alerts automation with an event trigger on <code>airscape_event</code> and the <code>type</code> you want.</div>`,
       n ? `${n} target(s)` : `<span class="warntxt">none: nothing is sent</span>`)
-    + this._alertCard("safety", "The window or too-warm stop turned the fan off.")
+    + this._alertCard("safety", "The window stop or the temperature stop turned the fan off.")
     + this._alertCard("blocked", "A start check refused a start.")
     + this._alertCard("cooling", "It became cooler outside than inside (Run Mode tab).")
     + this._alertCard("bypass", "A bypass switch kept on while the run mode isn't Off was turned on, or turned back on.")

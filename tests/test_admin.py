@@ -124,7 +124,7 @@ async def test_commands(hass, setup, fan_http: FakeFan, hass_ws_client) -> None:
     assert (await cmd(command="preset", key="low_speed", value=4))["success"]
     assert hass.states.get("number.airscape_3400_whf_low_speed").state == "4.0"
     assert (await cmd(command="safety", key="safety_too_warm", value=False))["success"]
-    assert hass.states.get("switch.airscape_3400_whf_stop_when_too_warm").state == "off"
+    assert hass.states.get("switch.airscape_3400_whf_temperature_stop").state == "off"
     assert (await cmd(command="add_time"))["success"]
     assert fan_http.timeremaining == 60
     assert (await cmd(command="speed", value=0))["success"]

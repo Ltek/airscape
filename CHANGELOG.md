@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.12.15.6
+
+- **Run Mode** has two panels: **Modes** (speed presets, Sleep, Wake, Manual Start) and **Temperatures** (indoor,
+  outdoor, cooling available and its actions).
+- The stop switches moved to **Stopping**, each in its own stop's panel. The too-warm stop is now the
+  **Temperature stop**: it isn't about safety, it keeps warm air out. Its switch entity is named *Temperature stop*,
+  the window one *Window stop* (existing entity IDs don't change).
+- The "Safety stop" event and alert are labelled **Window or temperature stop** (their keys are unchanged).
+
 ## v2026.12.15.5
 
 The Airscape page, reorganized.

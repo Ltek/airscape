@@ -130,10 +130,10 @@
     },
     "switch": {
       "safety_windows": {
-        "name": "Stop when windows close"
+        "name": "Window stop"
       },
       "safety_too_warm": {
-        "name": "Stop when too warm"
+        "name": "Temperature stop"
       }
     }
   },

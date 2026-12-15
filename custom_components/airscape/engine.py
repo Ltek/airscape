@@ -1193,7 +1193,7 @@ class AirscapeEngine:
         }
 
 
-_SAFETY_NAMES = {SAFETY_WINDOWS: "Stop when windows close", SAFETY_TOO_WARM: "Stop when too warm"}
+_SAFETY_NAMES = {SAFETY_WINDOWS: "Window stop", SAFETY_TOO_WARM: "Temperature stop"}
 
 
 def _shade_list(items: Any, default_position: int) -> list[tuple[str, int]]:
