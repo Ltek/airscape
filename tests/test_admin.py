@@ -198,3 +198,29 @@ async def test_the_users_migration_file_imports(hass, setup, hass_ws_client) -> 
     assert o["actions_run_mode_on"][-1]["action"] == "notify.parent_phones"
     assert len(o["close_shades"]) == 5
     assert hass.states.get("number.airscape_3400_whf_low_speed").state == "2.0"
+
+
+async def test_notification_settings_validate(hass, setup, hass_ws_client) -> None:
+    res = await _ws(hass_ws_client, hass, {"type": "airscape/admin/save", "entry_id": setup.entry_id, "options": {
+        "notify_bypass": "repeat", "notify_bypass_targets": ["notify.x"], "notify_bypass_every": "",
+        "notify_bypass_max": 4, "notify_bypass_stop": "ack", "notify_default_stop": "max",
+        "notify_default_every": 15}})
+    assert res["result"]["saved"], res
+    o = setup.options
+    assert o["notify_bypass_every"] is None and o["notify_bypass_max"] == 4
+    bad = await _ws(hass_ws_client, hass, {"type": "airscape/admin/save", "entry_id": setup.entry_id,
+                                           "options": {"notify_bypass_stop": "never", "notify_safety_max": 0}})
+    assert set(bad["result"]["errors"]) == {"notify_bypass_stop", "notify_safety_max"}
+
+
+async def test_state_lists_each_labels_windows(hass, setup, hass_ws_client) -> None:
+    from homeassistant.helpers import entity_registry as er
+    from homeassistant.helpers import label_registry as lr
+
+    label = lr.async_get(hass).async_create("Window Sensor")
+    reg = er.async_get(hass)
+    for n, domain in (("w1", "binary_sensor"), ("w2", "cover"), ("lamp", "light")):
+        e = reg.async_get_or_create(domain, "test", n)
+        reg.async_update_entity(e.entity_id, labels={label.label_id})
+    st = (await _ws(hass_ws_client, hass, {"type": "airscape/admin/state"}))["result"]
+    assert st["choices"]["label_windows"][label.label_id] == ["binary_sensor.test_w1", "cover.test_w2"]

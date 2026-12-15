@@ -26,8 +26,12 @@ from .const import (
     ACTION_PREFIX,
     ALARM_STATES,
     ALERTS,
+    CLEARED_ALERTS,
     CLOSE_WHEN,
     CONF_ALARM_CODE,
+    CONF_DEFAULT_EVERY,
+    CONF_DEFAULT_MAX,
+    CONF_DEFAULT_STOP,
     CONF_SIDEBAR,
     DEFAULTS,
     DISARM_METHODS,
@@ -37,7 +41,7 @@ from .const import (
     NOTIFY_MODES,
     OPEN_WHEN,
     PRESET_NAMES,
-    REPEAT_ALERTS,
+    REPEAT_STOP,
     RULES,
     RUN_MODES,
     SPEED_PRESETS,
@@ -59,6 +63,11 @@ KEEP_CODE = "__keep__"  # the page sends this to leave a stored alarm code as it
 def _num(low: float, high: float, integer: bool = True):
     kind = vol.Coerce(int) if integer else vol.Coerce(float)
     return vol.All(kind, vol.Range(min=low, max=high))
+
+
+def _opt_int(low: int, high: int):
+    """A whole number, or empty (= the default)."""
+    return vol.Any(None, vol.All("", lambda _: None), vol.All(vol.Coerce(int), vol.Range(min=low, max=high)))
 
 
 def _opt_num(low: float, high: float):
@@ -185,9 +194,15 @@ VALIDATORS: dict[str, Any] = {
     # notifications
     "notify_targets": vol.All(vol.Any(None, [cv.string]), lambda v: v or []),
     **{key: _notify_mode(rep) for key, rep in ALERTS.values()},
-    **{f"notify_{a}_every": _num(1, 1440) for a in REPEAT_ALERTS},
-    **{f"notify_{a}_max": _num(1, 100) for a in REPEAT_ALERTS},
-    **{f"notify_{a}_cleared": cv.boolean for a in REPEAT_ALERTS},
+    CONF_DEFAULT_EVERY: _num(1, 1440),
+    CONF_DEFAULT_MAX: _num(1, 100),
+    CONF_DEFAULT_STOP: vol.In(REPEAT_STOP),
+    **{f"notify_{a}_targets": vol.All(vol.Any(None, [cv.string]), lambda v: v or []) for a in ALERTS},
+    **{f"notify_{a}_every": _opt_int(1, 1440) for a in ALERTS},
+    **{f"notify_{a}_max": _opt_int(1, 100) for a in ALERTS},
+    **{f"notify_{a}_stop": vol.In(["default", *REPEAT_STOP]) for a in ALERTS},
+    **{f"notify_{a}_cleared": cv.boolean for a in CLEARED_ALERTS},
+    "notify_ask_targets": vol.All(vol.Any(None, [cv.string]), lambda v: v or []),
     **{k: vol.Any(None, cv.string) for k in TEXT_DEFAULTS},
 }
 ACTION_KEYS = [f"{ACTION_PREFIX}{t}" for t in EVENT_TYPES]
@@ -310,6 +325,16 @@ def async_remove_panel(hass: HomeAssistant) -> None:
         pass
 
 
+def _label_windows(hass: HomeAssistant) -> dict[str, list[str]]:
+    """For each label: its binary sensors and covers (what the window stop would watch)."""
+    out: dict[str, list[str]] = {}
+    for e in er.async_get(hass).entities.values():
+        if e.domain in ("binary_sensor", "cover") and e.labels and not e.disabled_by:
+            for label in e.labels:
+                out.setdefault(label, []).append(e.entity_id)
+    return {k: sorted(v) for k, v in out.items()}
+
+
 # ----------------------------------------------------------------------------- commands
 def _entry(hass: HomeAssistant, entry_id: str | None):
     entries = [
@@ -404,7 +429,9 @@ def ws_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
                 "events": EVENT_TYPES,
                 "wake_when": WAKE_WHEN,
                 "notify_modes": NOTIFY_MODES,
-                "alerts": {a: {"key": k, "repeat": r} for a, (k, r) in ALERTS.items()},
+                "alerts": {a: {"key": k, "repeat": r, "cleared": a in CLEARED_ALERTS} for a, (k, r) in ALERTS.items()},
+                "repeat_stop": REPEAT_STOP,
+                "label_windows": _label_windows(hass),
                 "action_how": ACTION_HOW,
                 "speed_presets": list(SPEED_PRESETS),
             },

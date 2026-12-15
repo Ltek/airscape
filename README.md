@@ -31,7 +31,7 @@ Using [quielb/hass-airscape](https://github.com/quielb/hass-airscape)? See
 - 🔐 **Alarm and bypass** — disarm when the run mode is turned on (House Modes, an alarm panel or a script), and keep your bypass switches on
 - 🔔 **Notifications** — safety stops, refused starts and bypass, with texts you set
 - ⚙️ **Your actions and events** — for each event, actions you write, a script or an automation, and an `airscape_event` for automations
-- 🔁 **Repeating alerts** — safety stops, refused starts and cooling available can repeat until they no longer apply or someone taps Acknowledge
+- 🔁 **Repeating alerts** — every notification can repeat, a number of times or until someone taps Acknowledge, and stops when it no longer applies; each has its own targets or the defaults
 - 📋 **Activity** — the integration's own log, the last stop and its reason, and the program running now
 
 ---
@@ -111,7 +111,7 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 | **Bypass** | Switches kept on while the run mode isn't Off (or the fan runs), turned back on if something turns them off |
 | **Notifications** | Targets you choose; each alert off, once or repeating; every string, with `{reason}`, `{run_mode}`, `{entity}`, `{speed}`, `{indoor}`, `{outdoor}` |
 | **Your actions** | Per event: actions you write, a script, or an automation, with the event's values as variables |
-| **Repeating alerts** | Safety stop, start refused, cooling available: off, once, or every N minutes up to M times until it no longer applies or is acknowledged; an optional cleared message |
+| **Repeating alerts** | Every notification: off, once, or every N minutes up to M times or until acknowledged, ending when it no longer applies; its own targets or the defaults; a cleared message for stops, refused starts and cooling |
 | **Activity** | The last 50 things it did; Last stop with its reason; the program and its next step |
 | **Export and import** | Every setting and the presets in one YAML file; an import shows its changes before saving |
 | **Diagnostics** | One download with the fan's status and the integration's state; addresses and the alarm code removed |
@@ -201,10 +201,10 @@ summary); *Expand all* opens a whole tab. To change the fan's address, use **Rec
 | Tab | What's on it |
 |---|---|
 | **Overview** | Status and controls only: the fan, run mode, speed, Open / Close shades, Add an hour, the house temperatures and windows, and the History Log (folded) |
-| **Run Mode** | Set once, rarely changed. **Modes**: the speed presets (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start. **Temperatures**: the indoor and outdoor sensors, Cooling available and its actions |
+| **Run Mode** | Set once, rarely changed; the parts fold. **Modes**: the speed presets (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start. **Temperatures**: the indoor and outdoor sensors, Cooling available and its actions |
 | **Starting** | Start checks, Open shades, Disarm, Bypass switches, and the actions for Run mode turned on, Fan started and Start refused |
-| **Stopping** | The window stop and the temperature stop (each with its on/off switch), After the fan stops, Close shades, and the actions for Safety stop, Fan stopped and Run mode turned off |
-| **Notifications** | Targets; then each alert (off, once or repeating) with its Notification Strings |
+| **Stopping** | The window stop (with the windows it watches, open or closed) and the temperature stop, each with its on/off switch, After the fan stops, Close shades, and the actions for Safety stop, Fan stopped and Run mode turned off |
+| **Notifications** | Global Defaults (default targets, how often to repeat, the most times or until acknowledged); then each notification (off, once or repeating) with its own targets and repeat settings, or the defaults, and its Notification Strings |
 | **Settings** | The fan's connection, the sidebar, and **export and import** of every setting |
 
 Each event's **Your actions** runs one of: actions you write (YAML, as in a script), a script you pick, or an
@@ -275,11 +275,20 @@ Every setting by its name in an exported file, with its default (— = empty or 
 | `close_when` | ask |
 | `ask_timeout` | 5 |
 
-**Notifications**
+**Notifications: Global Defaults**
 
 | Setting | Default |
 |---|---|
 | `notify_targets` | — |
+| `notify_default_every` | 10 |
+| `notify_default_max` | 6 |
+| `notify_default_stop` | max |
+| `text_ack_button` | Acknowledge |
+
+**Notifications: each alert**
+
+| Setting | Default |
+|---|---|
 | `notify_safety` | once |
 | `notify_blocked` | once |
 | `notify_cooling` | off |
@@ -289,40 +298,30 @@ Every setting by its name in an exported file, with its default (— = empty or 
 | `notify_fan_stopped` | off |
 | `notify_run_mode_on` | off |
 | `notify_run_mode_off` | off |
-| `notify_safety_every` | 10 |
-| `notify_safety_max` | 6 |
-| `notify_safety_cleared` | false |
-| `notify_blocked_every` | 10 |
-| `notify_blocked_max` | 6 |
-| `notify_blocked_cleared` | false |
-| `notify_cooling_every` | 10 |
-| `notify_cooling_max` | 6 |
-| `notify_cooling_cleared` | false |
-| `text_safety_title` | Airscape turned off |
-| `text_safety` | Reason: {reason} |
-| `text_safety_cleared` | Airscape is running again. |
-| `text_blocked_title` | Airscape start blocked |
-| `text_blocked` | {reason} |
-| `text_blocked_cleared` | Airscape can start now. |
-| `text_cooling_title` | Airscape - cool outside |
-| `text_cooling` | Outside {outdoor}°, inside {indoor}°. Turn on the fan? |
-| `text_cooling_cleared` | It's no longer cooler outside. |
-| `text_bypass_on_title` | Airscape - bypass on |
-| `text_bypass_on` | {entity} turned on - run mode {run_mode} |
-| `text_bypass_restored_title` | Airscape - bypass restored |
-| `text_bypass_restored` | {entity} was turned off while run mode is {run_mode}. Turned back on. |
-| `text_fan_started_title` | Airscape on |
-| `text_fan_started` | The fan started at speed {speed}. |
-| `text_fan_stopped_title` | Airscape off |
-| `text_fan_stopped` | The fan stopped: {reason}. |
-| `text_run_mode_on_title` | Airscape run mode {run_mode} |
-| `text_run_mode_on` | Run mode turned on: {run_mode}. |
-| `text_run_mode_off_title` | Airscape run mode Off |
-| `text_run_mode_off` | Run mode turned off ({reason}). |
-| `text_ask_title` | Airscape off - close the shades? |
-| `text_ask` | The fan has stopped ({reason}). |
-| `text_ask_button` | Close shades |
-| `text_ack_button` | Acknowledge |
+
+Each is `off`, `once` or `repeat` (`true` / `false` from older files mean once / off). Per alert, empty = the Global Defaults:
+
+| Setting | Default |
+|---|---|
+| `notify_<alert>_targets` | — |
+| `notify_<alert>_every` | — (minutes) |
+| `notify_<alert>_stop` | default (`default`, `max` or `ack` = until acknowledged) |
+| `notify_<alert>_max` | — |
+| `notify_<alert>_cleared` | false (only `safety`, `blocked`, `cooling`) |
+| `notify_ask_targets` | — (the close-shades question) |
+
+Alerts: `safety`, `blocked`, `cooling`, `bypass`, `bypass_fan`, `fan_started`, `fan_stopped`, `run_mode_on`, `run_mode_off`. Their strings are `text_<alert>_title`, `text_<alert>` and, for the cleared ones, `text_<alert>_cleared`.
+
+**Settings**
+
+| Setting | Default |
+|---|---|
+| `minimum_speed` | 1 |
+| `scan_interval` | 5 |
+| `max_speed` | 0 |
+| `door_timeout` | 90 |
+| `failures_before_unavailable` | 3 |
+| `sidebar` | true |
 
 **Your actions (Starting, Stopping, Run Mode)**
 
@@ -335,17 +334,6 @@ Every setting by its name in an exported file, with its default (— = empty or 
 | `actions_<event>_skip_conditions` | false |
 
 Events: `run_mode_on`, `run_mode_off`, `fan_started`, `fan_stopped`, `safety_stop`, `cooling_available`, `start_blocked`.
-
-**Settings**
-
-| Setting | Default |
-|---|---|
-| `minimum_speed` | 1 |
-| `scan_interval` | 5 |
-| `max_speed` | 0 |
-| `door_timeout` | 90 |
-| `failures_before_unavailable` | 3 |
-| `sidebar` | true |
 
 </details>
 

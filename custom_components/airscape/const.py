@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 DOMAIN = "airscape"
-VERSION = "2026.12.15.6"
+VERSION = "2026.12.15.7"
 
 EVENT = "airscape_event"
 
@@ -124,14 +124,21 @@ ALERTS: dict[str, tuple[str, bool]] = {
     "safety": (CONF_NOTIFY_SAFETY, True),
     "blocked": (CONF_NOTIFY_BLOCKED, True),
     "cooling": ("notify_cooling", True),
-    "bypass": (CONF_NOTIFY_BYPASS, False),
-    "bypass_fan": (CONF_NOTIFY_BYPASS_FAN, False),
-    "fan_started": ("notify_fan_started", False),
-    "fan_stopped": ("notify_fan_stopped", False),
-    "run_mode_on": ("notify_run_mode_on", False),
-    "run_mode_off": ("notify_run_mode_off", False),
+    "bypass": (CONF_NOTIFY_BYPASS, True),
+    "bypass_fan": (CONF_NOTIFY_BYPASS_FAN, True),
+    "fan_started": ("notify_fan_started", True),
+    "fan_stopped": ("notify_fan_stopped", True),
+    "run_mode_on": ("notify_run_mode_on", True),
+    "run_mode_off": ("notify_run_mode_off", True),
 }
 REPEAT_ALERTS = [a for a, (_, rep) in ALERTS.items() if rep]
+# Alerts with a "cleared" message (their condition can end on its own in a way worth telling)
+CLEARED_ALERTS = ["safety", "blocked", "cooling"]
+# When a repeating alert stops repeating: after the most times, or only when acknowledged (or no longer true)
+REPEAT_STOP = ["max", "ack"]
+CONF_DEFAULT_EVERY = "notify_default_every"
+CONF_DEFAULT_MAX = "notify_default_max"
+CONF_DEFAULT_STOP = "notify_default_stop"
 ACK_ACTION = "AIRSCAPE_ACK_{}"  # .format(alert.upper())
 
 # Texts. Placeholders: {reason} {run_mode} {entity} {speed} {indoor} {outdoor}
@@ -258,9 +265,16 @@ DEFAULTS: dict[str, Any] = {
     "notify_fan_stopped": "off",
     "notify_run_mode_on": "off",
     "notify_run_mode_off": "off",
-    **{f"notify_{a}_every": 10 for a in REPEAT_ALERTS},
-    **{f"notify_{a}_max": 6 for a in REPEAT_ALERTS},
-    **{f"notify_{a}_cleared": False for a in REPEAT_ALERTS},
+    CONF_DEFAULT_EVERY: 10,
+    CONF_DEFAULT_MAX: 6,
+    CONF_DEFAULT_STOP: "max",
+    # Per alert: empty / None / "default" = the global default
+    **{f"notify_{a}_targets": [] for a in ALERTS},
+    **{f"notify_{a}_every": None for a in ALERTS},
+    **{f"notify_{a}_max": None for a in ALERTS},
+    **{f"notify_{a}_stop": "default" for a in ALERTS},
+    **{f"notify_{a}_cleared": False for a in CLEARED_ALERTS},
+    "notify_ask_targets": [],
     **TEXT_DEFAULTS,
     **{f"{ACTION_PREFIX}{t}": [] for t in EVENT_TYPES},
     **{f"{ACTION_PREFIX}{t}_how": "yaml" for t in EVENT_TYPES},

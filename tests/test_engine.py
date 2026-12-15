@@ -616,3 +616,60 @@ async def test_event_actions_can_run_a_script_or_an_automation(hass, fan_http, w
     assert autos[0].data["skip_condition"] is True
     assert autos[0].data["variables"]["type"] == "run_mode_off"
     assert "run_mode_on" not in entry.runtime_data.engine._scripts  # the YAML isn't used
+
+
+async def test_alert_targets_and_global_defaults(hass, fan_http, freezer, windows_open) -> None:
+    phones = async_mock_service(hass, "notify", "phones")
+    tablet = async_mock_service(hass, "notify", "tablet")
+    entry = await _setup(hass, notify_targets=["notify.phones"], notify_default_every=3,
+                         notify_default_max=2, notify_run_mode_on="repeat",
+                         notify_run_mode_on_targets=["notify.tablet"], notify_run_mode_off="once")
+    await _run_mode(hass, "Constant")
+    assert len(tablet) == 1 and phones == []            # its own target
+    await _tick(hass, freezer, minutes=3, seconds=1)
+    await _tick(hass, freezer, minutes=3, seconds=1)
+    assert len(tablet) == 2                              # the default max: 2
+    await _run_mode(hass, "Off")
+    assert phones[-1].data["title"] == "Airscape run mode Off"   # default targets
+    assert entry.runtime_data.engine.alert_repeat("run_mode_on") == (180.0, 2)
+
+
+async def test_until_acknowledged_keeps_going_and_clears_on_its_event(hass, fan_http, freezer,
+                                                                    windows_open) -> None:
+    notify = async_mock_service(hass, "notify", "phones")
+    entry = await _setup(hass, notify_targets=["notify.phones"], notify_default_stop="ack",
+                         notify_run_mode_on="repeat", notify_run_mode_on_every=1)
+    await _run_mode(hass, "No Fan")
+    for _ in range(12):
+        await _tick(hass, freezer, minutes=1, seconds=1)
+    assert len([c for c in notify if c.data["message"] != "clear_notification"]) == 13
+    await _run_mode(hass, "Off")                         # its condition ended
+    assert "run_mode_on" not in entry.runtime_data.engine._repeats
+    count = len(notify)
+    await _tick(hass, freezer, minutes=5)
+    assert len(notify) == count
+
+
+async def test_fan_started_alert_clears_when_the_fan_stops(hass, fan_http, windows_open) -> None:
+    async_mock_service(hass, "notify", "phones")
+    entry = await _setup(hass, notify_targets=["notify.phones"], notify_fan_started="repeat",
+                         notify_fan_started_stop="ack", manual_start="nothing")
+    fan_http.fanspd = 2
+    await _poll(hass, entry)
+    assert "fan_started" in entry.runtime_data.engine._repeats
+    fan_http.command(4)
+    await _poll(hass, entry)
+    assert "fan_started" not in entry.runtime_data.engine._repeats
+
+
+async def test_close_question_uses_its_own_targets(hass, fan_http, freezer, windows_open) -> None:
+    phones = async_mock_service(hass, "notify", "phones")
+    tablet = async_mock_service(hass, "notify", "tablet")
+    fan_http.fanspd = 3
+    entry = await _setup(hass, close_shades=[{"entity": "cover.k", "position": 0}], close_when="ask",
+                         notify_targets=["notify.phones"], notify_ask_targets=["notify.tablet"])
+    fan_http.command(4)
+    await _poll(hass, entry)
+    await _tick(hass, freezer, seconds=31)
+    assert tablet and tablet[0].data["data"]["tag"] == "airscape_close_shades"
+    assert phones == []

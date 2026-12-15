@@ -66,6 +66,9 @@ from .const import (
     CONF_CONSTANT_ONLY_IF_OFF,
     CONF_COOLING_MARGIN,
     CONF_COOLING_MAX_OUTDOOR,
+    CONF_DEFAULT_EVERY,
+    CONF_DEFAULT_MAX,
+    CONF_DEFAULT_STOP,
     CONF_DISARM_METHOD,
     CONF_DISARM_MODE,
     CONF_DISARM_SCRIPT,
@@ -430,6 +433,8 @@ class AirscapeEngine:
         if previous == RUN_MODE_OFF:
             await self._run_mode_on(previous)
         elif value == RUN_MODE_OFF:
+            for name in ("run_mode_on", "bypass", "bypass_fan"):
+                await self.clear_alert(name, "Run mode turned off")
             await self.alert(
                 "run_mode_off", "text_run_mode_off_title", "text_run_mode_off", reason=reason
             )
@@ -528,6 +533,7 @@ class AirscapeEngine:
             self._stop_reason = None
             self.last_stop = {"reason": reason, "time": dt_util.utcnow().isoformat()}
             self.record("stop", f"Fan stopped: {reason}")
+            self.hass.async_create_task(self.clear_alert("fan_started", "Fan stopped"), eager_start=False)
             self._cancel_program("Fan stopped")
             self._stop_hold.reset()
             self._stop_hold.update(True)
@@ -556,6 +562,7 @@ class AirscapeEngine:
         for name in ("safety", "blocked"):
             await self.clear_alert(name, "Fan started", cleared=True)
         await self.clear_alert("cooling", "Fan started")
+        await self.clear_alert("fan_stopped", "Fan started")
         await self.alert("fan_started", "text_fan_started_title", "text_fan_started")
         await self._fire("fan_started")
 
@@ -870,6 +877,7 @@ class AirscapeEngine:
         await self._open_shades()
         await self._disarm()
         await self.clear_alert("cooling", "Run mode turned on")
+        await self.clear_alert("run_mode_off", "Run mode turned on")
         await self.alert("run_mode_on", "text_run_mode_on_title", "text_run_mode_on")
         await self._fire("run_mode_on", previous=previous)
 
@@ -914,7 +922,7 @@ class AirscapeEngine:
         if when == "always":
             await self.async_close_shades()
             return
-        targets = self.opt(CONF_NOTIFY_TARGETS) or []
+        targets = list(self.opt("notify_ask_targets") or self.opt(CONF_NOTIFY_TARGETS) or [])
         if not targets:
             return
         self._cancel_ask()
@@ -929,6 +937,7 @@ class AirscapeEngine:
                 "tag": ASK_CLOSE_TAG,
                 "sticky": "true",
             },
+            targets=targets,
         )
 
         @callback
@@ -953,7 +962,12 @@ class AirscapeEngine:
         await self._clear_ask()
 
     async def _clear_ask(self) -> None:
-        await self.async_notify(None, "clear_notification", data={"tag": ASK_CLOSE_TAG})
+        await self.async_notify(
+            None,
+            "clear_notification",
+            data={"tag": ASK_CLOSE_TAG},
+            targets=list(self.opt("notify_ask_targets") or self.opt(CONF_NOTIFY_TARGETS) or []),
+        )
 
     @callback
     def _cancel_ask(self) -> None:
@@ -1080,19 +1094,36 @@ class AirscapeEngine:
             return "off"
         return "repeat" if value == "repeat" and can_repeat else ("off" if value == "off" else "once")
 
+    def alert_targets(self, name: str) -> list[str]:
+        """The alert's own targets, else the default targets."""
+        return list(self.opt(f"notify_{name}_targets") or self.opt(CONF_NOTIFY_TARGETS) or [])
+
+    def alert_repeat(self, name: str) -> tuple[float, int | None]:
+        """(seconds between sends, most sends or None = until acknowledged), with the global defaults."""
+        every = self.opt(f"notify_{name}_every") or self.opt(CONF_DEFAULT_EVERY) or 10
+        stop = self.opt(f"notify_{name}_stop")
+        if stop in (None, "", "default"):
+            stop = self.opt(CONF_DEFAULT_STOP) or "max"
+        most = None
+        if stop != "ack":
+            most = max(1, int(self.opt(f"notify_{name}_max") or self.opt(CONF_DEFAULT_MAX) or 1))
+        return max(1.0, float(every)) * 60, most
+
     async def alert(self, name: str, title_key: str, message_key: str, **values: Any) -> None:
-        """Send an alert, as its setting says. A repeating one comes back until cleared or acknowledged."""
+        """Send an alert, as its setting says. A repeating one comes back until it no longer applies,
+        it was sent the most times, or someone taps Acknowledge."""
         mode = self.alert_mode(name)
         if mode == "off":
             return
         title, message = self.text(title_key, **values), self.text(message_key, **values)
+        targets = self.alert_targets(name)
         if mode == "once":
-            await self.async_notify(title, message)
+            await self.async_notify(title, message, targets=targets)
             return
         await self.clear_alert(name, None, silent=True)
-        every = max(1.0, float(self.opt(f"notify_{name}_every") or 10)) * 60
-        state = {"count": 0, "max": max(1, int(self.opt(f"notify_{name}_max") or 1)),
-                 "title": title, "message": message, "cancel": None}
+        every, most = self.alert_repeat(name)
+        state = {"count": 0, "max": most, "title": title, "message": message, "cancel": None,
+                 "targets": targets}
         self._repeats[name] = state
         self._listen_acks()
 
@@ -1100,8 +1131,8 @@ class AirscapeEngine:
             if self._repeats.get(name) is not state:
                 return
             state["count"] += 1
-            await self.async_notify(title, message, data=self._alert_data(name))
-            if state["count"] >= state["max"]:
+            await self.async_notify(title, message, data=self._alert_data(name), targets=targets)
+            if most is not None and state["count"] >= most:
                 self._repeats.pop(name, None)
                 self.record("alert", f"{name}: sent {state['count']} time(s), the last one")
                 return
@@ -1132,11 +1163,15 @@ class AirscapeEngine:
             state["cancel"]()
         if silent:
             return
-        await self.async_notify(None, "clear_notification", data={"tag": f"airscape_{name}"})
+        await self.async_notify(
+            None, "clear_notification", data={"tag": f"airscape_{name}"}, targets=state["targets"]
+        )
         if why:
             self.record("alert", f"{name} alert cleared: {why}")
         if cleared and self.opt(f"notify_{name}_cleared"):
-            await self.async_notify(state["title"], self.text(f"text_{name}_cleared"))
+            await self.async_notify(
+                state["title"], self.text(f"text_{name}_cleared"), targets=state["targets"]
+            )
 
     @callback
     def _listen_acks(self) -> None:
@@ -1153,9 +1188,13 @@ class AirscapeEngine:
         self._ack_unsub = self.hass.bus.async_listen("mobile_app_notification_action", tapped)
 
     async def async_notify(
-        self, title: str | None, message: str, data: dict[str, Any] | None = None
+        self,
+        title: str | None,
+        message: str,
+        data: dict[str, Any] | None = None,
+        targets: list[str] | None = None,
     ) -> None:
-        for target in self.opt(CONF_NOTIFY_TARGETS) or []:
+        for target in targets if targets is not None else (self.opt(CONF_NOTIFY_TARGETS) or []):
             service = target.removeprefix("notify.")
             if not self.hass.services.has_service("notify", service):
                 self.record("error", f"Notify target {target} not found")

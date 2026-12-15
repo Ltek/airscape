@@ -1,5 +1,20 @@
 # Changelog
 
+## v2026.12.15.7
+
+- **Window stop** shows the windows it watches (the label's and the chosen ones) and whether each is open, closed or
+  unavailable.
+- **Run Mode**: the Modes and Temperatures panels always show; their parts (Speed presets, Sleep, Wake, Manual
+  Start, Indoor, Outdoor, Cooling available) are flat rows that fold, all folded to begin with, each with a summary.
+- **Notifications**:
+  - **Global Defaults** (was Targets): the default targets, how often to repeat, and whether to stop after a number
+    of times or keep going **until acknowledged**.
+  - **Every notification can repeat** now (bypass, fan started / stopped, run mode on / off too), and each can have
+    **its own targets**, its own repeat time and its own limit, or use the defaults. The close-shades question can
+    have its own targets.
+  - A repeating notification stops when it no longer applies: the fan starts or stops, the run mode is turned on or
+    off, as fits each one.
+
 ## v2026.12.15.6
 
 - **Run Mode** has two panels: **Modes** (speed presets, Sleep, Wake, Manual Start) and **Temperatures** (indoor,
