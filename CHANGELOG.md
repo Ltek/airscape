@@ -1,5 +1,18 @@
 # Changelog
 
+## v2026.12.15.8
+
+- **Actions** tab (was Starting and Stopping): a **Starting** and a **Stopping** panel, always shown, each step and
+  event a flat row that folds, as on Run Mode. Old links to Starting or Stopping open it.
+- **Notifications** in panels: Global Defaults, **Fan** (started, stopped, start refused), **Run Mode** (on, off),
+  **Shades** (the close-shades question), **Bypass**, **Temperature** (temperature stop, cooling available) and
+  **Windows** (window stop).
+- The **temperature stop has its own notification** now, separate from the window stop's. Until you set it, it uses
+  what the window stop's is set to (as before, when both were one).
+- Folding parts follow the design guide (CARD_DESIGN_SYSTEM.md §2): their titles in the accent colour, upper case,
+  0.04em letter spacing; open = a 1px theme-accent border, no fill; group subtitles (Your actions, Notification
+  Strings) in the theme accent, mixed case, semibold. The design tokens are on the page.
+
 ## v2026.12.15.7
 
 - **Window stop** shows the windows it watches (the label's and the chosen ones) and whether each is open, closed or

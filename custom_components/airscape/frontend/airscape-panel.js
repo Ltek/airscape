@@ -19,12 +19,12 @@ const LABEL = {
   disarm_methods: { none: "Nothing", house_modes: "House Modes", alarm_panel: "Alarm panel", script: "A script" },
   alarm_states: { disarmed: "Disarmed", armed_home: "Armed home", armed_away: "Armed away", armed_night: "Armed night", armed_vacation: "Armed vacation", armed_custom_bypass: "Armed custom bypass" },
   events: { run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", fan_started: "Fan started", fan_stopped: "Fan stopped (after the delay)", safety_stop: "Window or temperature stop", cooling_available: "Cooling available", start_blocked: "Start refused" },
-  alerts: { safety: "Window or temperature stop", blocked: "Start refused", cooling: "Cooling available", bypass: "Bypass: run-mode switches", bypass_fan: "Bypass: run-mode-or-fan switches", fan_started: "Fan started", fan_stopped: "Fan stopped", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off" },
+  alerts: { safety: "Window stop", too_warm: "Temperature stop (too warm)", blocked: "Start refused", cooling: "Cooling available", bypass: "Bypass: run-mode switches", bypass_fan: "Bypass: run-mode-or-fan switches", fan_started: "Fan started", fan_stopped: "Fan stopped", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off" },
 };
-const TABS = [["overview", "Overview"], ["runmode", "Run Mode"], ["starting", "Starting"], ["stopping", "Stopping"],
+const TABS = [["overview", "Overview"], ["runmode", "Run Mode"], ["actions", "Actions"],
   ["notifications", "Notifications"], ["settings", "Settings"]];
 // Links to the tabs of earlier builds
-const OLD_TABS = { programs: "runmode", actions: "runmode", temperatures: "runmode", safety: "stopping", shades: "starting", alarm: "starting" };
+const OLD_TABS = { programs: "runmode", temperatures: "runmode", safety: "actions", shades: "actions", alarm: "actions", starting: "actions", stopping: "actions" };
 
 /** A settings row, as Home Assistant's own pages: the title and a description on the left, the control beside them. */
 const SROW = (title, desc, ctl, err = "", wide = false) => `<div class="srow ${wide ? "wide" : ""}"><div class="sinfo"><div class="stitle">${title}</div>${desc ? `<div class="sdesc">${desc}</div>` : ""}${err ? `<div class="errtxt">${esc(err)}</div>` : ""}</div><div class="sctl">${ctl}</div></div>`;
@@ -220,7 +220,7 @@ class AirscapePanel extends HTMLElement {
     if (!st) body = `<div class="muted pad">Loading…</div>`;
     else if (st.error) body = `<div class="hc"><div class="pad">${esc(st.error)}<div class="muted">Add the fan under Settings → Devices & services → Add integration → Airscape (Ltek).</div></div></div>`;
     else body = this._foldBar() + ({ overview: () => this._renderOverview(), runmode: () => this._renderRunMode(),
-      starting: () => this._renderStarting(), stopping: () => this._renderStopping(),
+      actions: () => this._renderActions(),
       notifications: () => this._renderNotify(), settings: () => this._renderSettings() })[this._tab]();
     this._main.innerHTML = `
       <div class="top">
@@ -354,6 +354,7 @@ class AirscapePanel extends HTMLElement {
       <div class="fbody">${inner}</div></div>`;
   }
   _card(title, intro, rows, summary = "") {
+    if (this._flat) return this._sub(title, intro, rows, summary);
     return this._fold(title, `${intro ? `<div class="fold-intro">${intro}</div>` : ""}<div class="rowsbox">${rows}</div>`, summary);
   }
   _foldBar() {
@@ -389,7 +390,7 @@ class AirscapePanel extends HTMLElement {
           ${tile("mdi:snowflake-thermometer", "Cooling available", e.cooling_available == null ? "—" : e.cooling_available ? "Yes" : "No")}
           ${tile("mdi:window-open-variant", "Windows open", e.windows_open == null ? "unknown" : e.windows_open ? "Yes" : "All closed")}
         </div>
-        ${!(e.windows || []).length ? `<div class="fold-intro muted">No window sensors chosen yet: the window stop and start check are off. Set them on the <a href="#" data-act="tab" data-v="stopping">Stopping</a> tab.</div>` : ""}`,
+        ${!(e.windows || []).length ? `<div class="fold-intro muted">No window sensors chosen yet: the window stop and start check are off. Set them on the <a href="#" data-act="tab" data-v="actions">Actions</a> tab.</div>` : ""}`,
         "")
       + this._fold("History Log", `
         <div class="fold-intro">Running: <b>${esc(e.program || "Idle")}</b>${e.last_stop ? ` · Last stop: <b>${esc(e.last_stop.reason)}</b> (${esc(ago(e.last_stop.time))})` : ""}${e.blocked_reason ? ` · <span class="warntxt">Sleep and Wake held: ${esc(e.blocked_reason)}</span>` : ""}</div>
@@ -502,6 +503,20 @@ class AirscapePanel extends HTMLElement {
       + this._fold("Temperatures", `<div class="parts">${temps}</div>`, "", true);
   }
 
+  /** Panels that always show, with their parts as flat rows that fold. */
+  _panels(list) {
+    return list.map(([title, render]) => {
+      this._flat = true;
+      let inner;
+      try { inner = render(); } finally { this._flat = false; }
+      return this._fold(title, `<div class="parts">${inner}</div>`, "", true);
+    }).join("");
+  }
+
+  _renderActions() {
+    return this._panels([["Starting", () => this._renderStarting()], ["Stopping", () => this._renderStopping()]]);
+  }
+
   // ---- Starting: what's checked and done when the fan or the run mode starts
   _renderStarting() {
     const ch = this._state.choices, m = this._val("disarm_method");
@@ -516,7 +531,7 @@ class AirscapePanel extends HTMLElement {
     if (m === "script") method = SROW("Script", "", this._combo("disarm_script", { domains: ["script"], placeholder: "Pick a script…" }), this._err("disarm_script"));
     const opens = (this._val("open_shades") || []).length;
     return this._card("Start checks", "A start from Home Assistant (the fan, the speed, Sleep and Wake, this page) is refused when these say no. A start at the wall with every window closed is stopped by the window stop.",
-      SROW("Refuse when every window is closed", "Windows are set on the Stopping tab.", this._bool("guard_windows", "Windows check"))
+      SROW("Refuse when every window is closed", "Windows are set on the Actions tab.", this._bool("guard_windows", "Windows check"))
       + SROW("Refuse unless this alarm panel…", "Optional.", this._combo("guard_alarm_entity", { domains: ["alarm_control_panel"], placeholder: "Pick an alarm panel…" }), this._err("guard_alarm_entity"))
       + (guard ? SROW("…is in one of these states", `Now: <b>${esc(this._hass?.states?.[guard]?.state ?? "?")}</b>`,
         `<div class="checks">${ch.alarm_states.map((s) => `<label class="check"><input type="checkbox" data-multi="guard_alarm_states" value="${s}" ${(this._val("guard_alarm_states") || []).includes(s) ? "checked" : ""}> ${esc(LABEL.alarm_states[s])}</label>`).join("")}</div>`, this._err("guard_alarm_states")) : ""),
@@ -616,12 +631,12 @@ class AirscapePanel extends HTMLElement {
       rows += SROW("Every", `Empty: the default (${esc(this._val("notify_default_every") ?? 10)} min).`, this._num(`notify_${a}_every`, { min: 1, max: 1440, unit: "min", placeholder: String(this._val("notify_default_every") ?? 10) }), this._err(`notify_${a}_every`))
         + SROW("Stop repeating", "", this._seg(`notify_${a}_stop`, ["default", ...this._state.choices.repeat_stop], stopLabels), this._err(`notify_${a}_stop`))
         + (resolved === "max" ? SROW("At most", `Times, the first included. Empty: the default (${esc(this._val("notify_default_max") ?? 6)}).`, this._num(`notify_${a}_max`, { min: 1, max: 100, placeholder: String(this._val("notify_default_max") ?? 6) }), this._err(`notify_${a}_max`)) : "")
-        + (al.cleared ? SROW("Send a message when it clears", { safety: "When the fan runs again.", blocked: "When the fan can start (or starts).", cooling: "When it's no longer cooler outside." }[a] || "", this._bool(`notify_${a}_cleared`, "Cleared message")) : "");
+        + (al.cleared ? SROW("Send a message when it clears", { safety: "When the fan runs again.", too_warm: "When the fan runs again.", blocked: "When the fan can start (or starts).", cooling: "When it's no longer cooler outside." }[a] || "", this._bool(`notify_${a}_cleared`, "Cleared message")) : "");
       const every = this._val(`notify_${a}_every`) || this._val("notify_default_every") || 10;
       repeatSum = ` · every ${esc(every)} min · ${resolved === "ack" ? "until acknowledged" : `${esc(this._val(`notify_${a}_max`) || this._val("notify_default_max") || 6)} times`}`;
     }
     if (ask) rows = targets;
-    const t = { safety: "safety", blocked: "blocked", cooling: "cooling", fan_started: "fan_started", fan_stopped: "fan_stopped", run_mode_on: "run_mode_on", run_mode_off: "run_mode_off" }[a];
+    const t = { safety: "safety", too_warm: "too_warm", blocked: "blocked", cooling: "cooling", fan_started: "fan_started", fan_stopped: "fan_stopped", run_mode_on: "run_mode_on", run_mode_off: "run_mode_off" }[a];
     let strings = "";
     if (ask) strings = SROW("Title", "", this._text("text_ask_title")) + SROW("Message", "", this._text("text_ask")) + SROW("Button", "", this._text("text_ask_button"));
     else if (a === "bypass" || a === "bypass_fan") strings = SROW("Turned on: title", "Shared by both bypass lists.", this._text("text_bypass_on_title")) + SROW("Turned on: message", "", this._text("text_bypass_on"))
@@ -641,25 +656,29 @@ class AirscapePanel extends HTMLElement {
   _renderNotify() {
     const n = (this._val("notify_targets") || []).length;
     const stop = this._defaultStop();
-    return this._card("Global Defaults", "Used by every notification that doesn't set its own. In the strings, <code>{reason}</code>, <code>{run_mode}</code>, <code>{entity}</code>, <code>{speed}</code>, <code>{indoor}</code> and <code>{outdoor}</code> are filled in; an emptied string goes back to its default.",
-      SROW("Default targets", "Notify actions, e.g. notify.parent_phones.", this._combo("notify_targets", { kind: "notify", multi: true, placeholder: "notify.…" }), this._err("notify_targets"))
+    const defaults = this._fold("Global Defaults", `<div class="fold-intro">Used by every notification that doesn't set its own. In the strings, <code>{reason}</code>, <code>{run_mode}</code>, <code>{entity}</code>, <code>{speed}</code>, <code>{indoor}</code> and <code>{outdoor}</code> are filled in; an emptied string goes back to its default.</div><div class="rowsbox">`
+      + SROW("Default targets", "Notify actions, e.g. notify.parent_phones.", this._combo("notify_targets", { kind: "notify", multi: true, placeholder: "notify.…" }), this._err("notify_targets"))
       + SROW("Repeat every", "", this._num("notify_default_every", { min: 1, max: 1440, unit: "min" }), this._err("notify_default_every"))
       + SROW("Stop repeating", "Until acknowledged: it keeps coming until someone taps Acknowledge, or it no longer applies.", this._seg("notify_default_stop", this._state.choices.repeat_stop, LABEL.repeat_stop))
       + (stop === "max" ? SROW("At most", "Times, the first included.", this._num("notify_default_max", { min: 1, max: 100 }), this._err("notify_default_max")) : "")
       + SROW("Acknowledge button", "On repeating notifications.", this._text("text_ack_button", "Acknowledge"))
-      + `<div class="fold-intro muted">For richer alerts (camera snapshots, critical alerts, Android channels), make a Smart Repeating Alerts automation with an event trigger on <code>airscape_event</code> and the <code>type</code> you want.</div>`,
-      `${n ? `${n} target(s)` : `<span class="warntxt">no targets</span>`} · every ${esc(this._val("notify_default_every") ?? 10)} min · ${stop === "ack" ? "until acknowledged" : `${esc(this._val("notify_default_max") ?? 6)} times`}`)
-    + this._alertCard("safety", "The window stop or the temperature stop turned the fan off. Clears when the fan runs again.")
-    + this._alertCard("blocked", "A start check refused a start. Clears when a start would be allowed.")
-    + this._alertCard("cooling", "It became cooler outside than inside (Run Mode tab). Clears when it isn't, or the fan or run mode is turned on.")
-    + this._alertCard("bypass", "A bypass switch kept on while the run mode isn't Off was turned on, or turned back on. Clears when the run mode is turned off.")
-    + this._alertCard("bypass_fan", "A bypass switch kept on while the run mode isn't Off or the fan runs was turned on, or turned back on. Clears when the run mode is turned off.")
-    + this._alertCard("close", "After the fan stops, when Close shades is set to Ask first (Stopping tab). It waits for an answer for the time set there.", true)
-    + this._alertCard("fan_started", "Clears when the fan stops.")
-    + this._alertCard("fan_stopped", "After the fan-stop delay. Clears when the fan starts.")
-    + this._alertCard("run_mode_on", "Clears when the run mode is turned off.")
-    + this._alertCard("run_mode_off", "Clears when the run mode is turned on.");
+      + `</div><div class="fold-intro muted">For richer alerts (camera snapshots, critical alerts, Android channels), make a Smart Repeating Alerts automation with an event trigger on <code>airscape_event</code> and the <code>type</code> you want.</div>`,
+      `${n ? `${n} target(s)` : `<span class="warntxt">no targets</span>`} · every ${esc(this._val("notify_default_every") ?? 10)} min · ${stop === "ack" ? "until acknowledged" : `${esc(this._val("notify_default_max") ?? 6)} times`}`, true);
+    return defaults + this._panels([
+      ["Fan", () => this._alertCard("fan_started", "Clears when the fan stops.")
+        + this._alertCard("fan_stopped", "After the fan-stop delay. Clears when the fan starts.")
+        + this._alertCard("blocked", "A start check (windows, alarm) refused a start. Clears when a start would be allowed.")],
+      ["Run Mode", () => this._alertCard("run_mode_on", "Clears when the run mode is turned off.")
+        + this._alertCard("run_mode_off", "Clears when the run mode is turned on.")],
+      ["Shades", () => this._alertCard("close", "After the fan stops, when Close shades is set to Ask first (Actions tab). It waits for an answer for the time set there.", true)],
+      ["Bypass", () => this._alertCard("bypass", "A bypass switch kept on while the run mode isn't Off was turned on, or turned back on. Clears when the run mode is turned off.")
+        + this._alertCard("bypass_fan", "A bypass switch kept on while the run mode isn't Off or the fan runs was turned on, or turned back on. Clears when the run mode is turned off.")],
+      ["Temperature", () => this._alertCard("too_warm", "The temperature stop turned the fan off. Clears when the fan runs again.")
+        + this._alertCard("cooling", "It became cooler outside than inside (Run Mode tab). Clears when it isn't, or the fan or run mode is turned on.")],
+      ["Windows", () => this._alertCard("safety", "The window stop turned the fan off. Clears when the fan runs again.")],
+    ]);
   }
+
 
   _renderSettings() {
     const st = this._state;
@@ -817,6 +836,29 @@ class AirscapePanel extends HTMLElement {
 }
 
 const STYLE = `
+  :host {
+    /* Ltek design tokens (CARD_DESIGN_SYSTEM.md §1), verbatim */
+    --ltek-fs-panel-title: 16px; --ltek-fs-header: 15px; --ltek-fs-group: 14px; --ltek-fs-label: 13px;
+    --ltek-fs-body: 12px; --ltek-fs-small: 11px; --ltek-fs-tiny: 10px;
+    --ltek-fw-normal: 400; --ltek-fw-medium: 500; --ltek-fw-semibold: 600; --ltek-fw-bold: 700;
+    --ltek-c-text: var(--primary-text-color, #e1e1e1); --ltek-c-label: #ccc; --ltek-c-muted: #888;
+    --ltek-c-accent: var(--primary-color, #2196F3);
+    --ltek-c-accent-fade: rgba(var(--rgb-primary-color,33,150,243),0.12);
+    --ltek-c-accent-fade-soft: rgba(var(--rgb-primary-color,33,150,243),0.08);
+    --ltek-c-error-fade: rgba(244,67,54,0.15);
+    --ltek-c-error: var(--error-color, #f44336); --ltek-c-success: var(--success-color, #4caf50);
+    --ltek-c-warning: var(--warning-color, #ffb300); --ltek-c-info: var(--info-color, #2196F3);
+    --ltek-c-accent-lib: #7fd18a; --ltek-c-on-accent: #fff;
+    --ltek-c-icon: #aaa; --ltek-c-icon-hover: #fff;
+    --ltek-c-surface: rgba(255,255,255,0.015); --ltek-c-surface-raised: rgba(255,255,255,0.02);
+    --ltek-c-panel-border: #3a3a3a; --ltek-c-border: #444; --ltek-c-border-soft: #333;
+    --ltek-r-panel: 12px; --ltek-r-card: 10px; --ltek-r-md: 8px; --ltek-r-ctrl: 6px;
+    --ltek-sp-1: 4px; --ltek-sp-2: 6px; --ltek-sp-3: 8px; --ltek-sp-4: 10px; --ltek-sp-5: 12px; --ltek-sp-6: 16px;
+    --ltek-ctrl-pad: 6px 10px; --ltek-icon-sm: 16px; --ltek-icon-lg: 20px; --ltek-slider-val-w: 44px;
+    /* This page's own: the theme accent (§2 "two accents"); lines follow a light theme too */
+    --as-c-theme-accent: var(--accent-color, var(--ltek-c-accent));
+    --as-c-line: var(--divider-color, var(--ltek-c-border-soft));
+  }
   :host { display: block; min-height: 100vh; background: var(--primary-background-color); color: var(--primary-text-color);
     font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); font-size: 14px; }
   .top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 0 16px; min-height: 56px;
@@ -951,24 +993,40 @@ const STYLE = `
   .cfold.shut > .fold-title .chev { transform: rotate(-45deg); }
   .cfold.shut > .fbody { display: none; }
   .cfold.shut { padding-bottom: 4px; }
+  .hc > .fold-title .fsum { font-size: 13px; color: var(--secondary-text-color); display: inline-flex; gap: 6px; align-items: center; }
   .foldbar { text-align: right; margin: 0 4px 8px; font-size: 13px; color: var(--secondary-text-color); }
   .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--primary-color); cursor: pointer; }
-  .subh { margin: 14px 16px 2px; padding-top: 10px; border-top: 1px solid var(--divider-color); font-size: 13px; font-weight: 600;
-    letter-spacing: .04em; text-transform: uppercase; color: var(--primary-color); }
-  .rowsbox > .subh:first-child { border-top: 0; margin-top: 4px; }
-  .rowsbox > .subh + .srow, .rowsbox > .subh + .fold-intro + .srow { border-top: 0; }
-  .parts { padding: 0 0 4px; }
-  .sfold { border-top: 1px solid var(--divider-color); }
-  .parts > .sfold:first-child { border-top: 0; }
-  .sfold-h { display: flex; align-items: center; gap: 10px; padding: 13px 16px; cursor: pointer; user-select: none; flex-wrap: wrap; }
-  .sfold-h:hover { background: color-mix(in srgb, var(--primary-color) 6%, transparent); }
-  .sft { font-size: 16px; }
-  .sfold-h .fsum { font-size: 13px; color: var(--secondary-text-color); display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
-  .sfold-h .chev { margin-left: auto; width: 9px; height: 9px; flex: none; margin-right: 6px; border-right: 2px solid var(--secondary-text-color);
-    border-bottom: 2px solid var(--secondary-text-color); transform: rotate(45deg); transition: transform .2s; }
+  /* Flat sub-panels (§2): borderless when closed with a thin top divider; open = a 1px theme-accent border
+     (--ltek-r-ctrl), no fill, content inset --ltek-sp-4. Their headings: --ltek-c-accent, UPPERCASE, 0.04em. */
+  .parts { padding: 0 var(--ltek-sp-4) var(--ltek-sp-4); }
+  .sfold { border-top: 1px solid var(--as-c-line); border-radius: 0; }
+  .parts > .sfold:first-child { border-top-color: transparent; }
+  .sfold:not(.shut) { border: 1px solid var(--as-c-theme-accent); border-radius: var(--ltek-r-ctrl); margin: var(--ltek-sp-2) 0; }
+  .sfold:not(.shut) + .sfold { border-top-color: transparent; }
+  .sfold-h { display: flex; align-items: center; gap: var(--ltek-sp-3); padding: var(--ltek-sp-5) var(--ltek-sp-2); cursor: pointer;
+    user-select: none; flex-wrap: wrap; }
+  .sfold:not(.shut) > .sfold-h { padding-left: var(--ltek-sp-4); padding-right: var(--ltek-sp-4); }
+  .sft { font-size: var(--ltek-fs-label); font-weight: var(--ltek-fw-semibold); text-transform: uppercase; letter-spacing: .04em;
+    color: var(--ltek-c-accent); }
+  .sfold-h:hover .sft { color: var(--ltek-c-text); }
+  .sfold-h .fsum { font-size: var(--ltek-fs-small); color: var(--secondary-text-color, var(--ltek-c-muted)); text-transform: none;
+    letter-spacing: 0; display: inline-flex; gap: var(--ltek-sp-2); align-items: center; min-width: 0; }
+  .sfold-h .fsum .badge { font-size: var(--ltek-fs-tiny); }
+  .sfold-h .chev { margin-left: auto; width: 8px; height: 8px; flex: none; margin-right: var(--ltek-sp-1);
+    border-right: 2px solid var(--ltek-c-accent); border-bottom: 2px solid var(--ltek-c-accent); transform: rotate(45deg); transition: transform .2s; }
   .sfold.shut > .sfold-h .chev { transform: rotate(-45deg); }
   .sfold.shut > .sfold-b { display: none; }
-  .sfold-b { padding-bottom: 6px; background: color-mix(in srgb, var(--primary-text-color) 2%, transparent); }
+  .sfold-b { padding: 0 var(--ltek-sp-4) var(--ltek-sp-4); }
+  .sfold-b > .fold-intro { margin: 0 0 var(--ltek-sp-3); font-size: var(--ltek-fs-label); }
+  .sfold-b .srow { padding: var(--ltek-sp-4) 0; border-top-color: var(--as-c-line); }
+  .sfold-b > .srow:first-child, .sfold-b > .fold-intro + .srow { border-top: 0; }
+  /* Group subtitles inside an open part (§2): theme accent, mixed case, --ltek-fs-group, semibold, thin top divider;
+     none on the first one */
+  .subh { margin: var(--ltek-sp-5) 16px var(--ltek-sp-1); padding-top: var(--ltek-sp-4); border-top: 1px solid var(--ltek-c-border-soft);
+    font-size: var(--ltek-fs-group); font-weight: var(--ltek-fw-semibold); text-transform: none; letter-spacing: 0; color: var(--as-c-theme-accent); }
+  .sfold-b > .subh { margin-left: 0; margin-right: 0; }
+  .sfold-b > .subh:first-child, .rowsbox > .subh:first-child { border-top: 0; padding-top: 0; margin-top: var(--ltek-sp-1); }
+  .subh + .srow, .subh + .fold-intro + .srow { border-top: 0 !important; }
   .wchips { display: flex; flex-wrap: wrap; gap: 6px; }
   .wchip { font-size: 13px; padding: 3px 10px; border-radius: 12px; background: var(--secondary-background-color); }
   .wchip b { font-weight: 500; margin-left: 4px; }

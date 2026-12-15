@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 DOMAIN = "airscape"
-VERSION = "2026.12.15.7"
+VERSION = "2026.12.15.8"
 
 EVENT = "airscape_event"
 
@@ -121,7 +121,8 @@ CONF_NOTIFY_BLOCKED = "notify_blocked"
 # no longer applies or someone taps Acknowledge. key -> (option key, can repeat)
 NOTIFY_MODES = ["off", "once", "repeat"]
 ALERTS: dict[str, tuple[str, bool]] = {
-    "safety": (CONF_NOTIFY_SAFETY, True),
+    "safety": (CONF_NOTIFY_SAFETY, True),  # the window stop
+    "too_warm": ("notify_too_warm", True),  # the temperature stop
     "blocked": (CONF_NOTIFY_BLOCKED, True),
     "cooling": ("notify_cooling", True),
     "bypass": (CONF_NOTIFY_BYPASS, True),
@@ -133,7 +134,16 @@ ALERTS: dict[str, tuple[str, bool]] = {
 }
 REPEAT_ALERTS = [a for a, (_, rep) in ALERTS.items() if rep]
 # Alerts with a "cleared" message (their condition can end on its own in a way worth telling)
-CLEARED_ALERTS = ["safety", "blocked", "cooling"]
+CLEARED_ALERTS = ["safety", "too_warm", "blocked", "cooling"]
+
+
+def fallback_key(key: str) -> str | None:
+    """The too-warm alert was part of the safety alert before 2026.12.15.8: until it's set, it uses those."""
+    if key.startswith("notify_too_warm"):
+        return "notify_safety" + key[len("notify_too_warm"):]
+    if key.startswith("text_too_warm"):
+        return "text_safety" + key[len("text_too_warm"):]
+    return None
 # When a repeating alert stops repeating: after the most times, or only when acknowledged (or no longer true)
 REPEAT_STOP = ["max", "ack"]
 CONF_DEFAULT_EVERY = "notify_default_every"
@@ -157,6 +167,9 @@ TEXT_DEFAULTS = {
     CONF_TEXT_SAFETY_TITLE: "Airscape turned off",
     CONF_TEXT_SAFETY: "Reason: {reason}",
     "text_safety_cleared": "Airscape is running again.",
+    "text_too_warm_title": "Airscape turned off",
+    "text_too_warm": "Reason: {reason}",
+    "text_too_warm_cleared": "Airscape is running again.",
     CONF_TEXT_BLOCKED_TITLE: "Airscape start blocked",
     CONF_TEXT_BLOCKED: "{reason}",
     "text_blocked_cleared": "Airscape can start now.",
@@ -260,6 +273,7 @@ DEFAULTS: dict[str, Any] = {
     CONF_NOTIFY_BYPASS: "once",
     CONF_NOTIFY_BYPASS_FAN: "once",
     CONF_NOTIFY_BLOCKED: "once",
+    "notify_too_warm": "once",
     "notify_cooling": "off",
     "notify_fan_started": "off",
     "notify_fan_stopped": "off",

@@ -48,6 +48,7 @@ from .const import (
     TEXT_DEFAULTS,
     VERSION,
     WAKE_WHEN,
+    fallback_key,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -372,8 +373,7 @@ def ws_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         return
     coordinator = entry.runtime_data
     engine = coordinator.engine
-    options = {k: entry.options.get(k, v) for k, v in DEFAULTS.items()}
-    options.setdefault(CONF_SIDEBAR, DEFAULTS[CONF_SIDEBAR])
+    options = _effective(entry)
     options[CONF_ALARM_CODE] = KEEP_CODE if entry.options.get(CONF_ALARM_CODE) else ""
     for key, can_repeat in ALERTS.values():
         options[key] = _notify_mode(can_repeat)(options.get(key))
@@ -515,7 +515,14 @@ PRESET_SCHEMA = vol.Schema({vol.In(list(SPEED_PRESETS)): _num(1, 10)})
 
 def _effective(entry) -> dict[str, Any]:
     """The entry's options with every default filled in (what the engine uses)."""
-    out = {k: entry.options.get(k, v) for k, v in DEFAULTS.items()}
+    out = {}
+    for k, v in DEFAULTS.items():
+        old = fallback_key(k)
+        if old and k not in entry.options and old in entry.options:
+            k_from = old
+        else:
+            k_from = k
+        out[k] = entry.options.get(k_from, v)
     out.setdefault(CONF_SIDEBAR, entry.options.get(CONF_SIDEBAR, DEFAULTS[CONF_SIDEBAR]))
     return out
 

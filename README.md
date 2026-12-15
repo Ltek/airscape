@@ -68,7 +68,7 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 3. **Bring your settings over:** on the Airscape page, Settings → **Export and import** takes a settings file
    (see [Settings](#-settings)), or set the tabs by hand. Point your automations and cards at the new run-mode and
    preset entities, then delete your old helpers.
-4. **Move your automations in:** set the Run Mode, Starting, Stopping and Notifications tabs, then turn off the
+4. **Move your automations in:** set the Run Mode, Actions and Notifications tabs, then turn off the
    automations that did the same.
 
 ---
@@ -202,9 +202,8 @@ summary); *Expand all* opens a whole tab. To change the fan's address, use **Rec
 |---|---|
 | **Overview** | Status and controls only: the fan, run mode, speed, Open / Close shades, Add an hour, the house temperatures and windows, and the History Log (folded) |
 | **Run Mode** | Set once, rarely changed; the parts fold. **Modes**: the speed presets (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start. **Temperatures**: the indoor and outdoor sensors, Cooling available and its actions |
-| **Starting** | Start checks, Open shades, Disarm, Bypass switches, and the actions for Run mode turned on, Fan started and Start refused |
-| **Stopping** | The window stop (with the windows it watches, open or closed) and the temperature stop, each with its on/off switch, After the fan stops, Close shades, and the actions for Safety stop, Fan stopped and Run mode turned off |
-| **Notifications** | Global Defaults (default targets, how often to repeat, the most times or until acknowledged); then each notification (off, once or repeating) with its own targets and repeat settings, or the defaults, and its Notification Strings |
+| **Actions** | **Starting**: start checks, open shades, disarm, bypass switches, and the actions for run mode turned on, fan started and start refused. **Stopping**: the window stop (with the windows it watches, open or closed) and the temperature stop, each with its on/off switch, after the fan stops, close shades, and the actions for a stop, fan stopped and run mode turned off. Each step folds |
+| **Notifications** | Global Defaults (default targets, how often to repeat, the most times or until acknowledged); then panels for Fan, Run Mode, Shades, Bypass, Temperature and Windows, each notification (off, once or repeating) with its own targets and repeat settings, or the defaults, and its Notification Strings |
 | **Settings** | The fan's connection, the sidebar, and **export and import** of every setting |
 
 Each event's **Your actions** runs one of: actions you write (YAML, as in a script), a script you pick, or an
@@ -310,7 +309,7 @@ Each is `off`, `once` or `repeat` (`true` / `false` from older files mean once /
 | `notify_<alert>_cleared` | false (only `safety`, `blocked`, `cooling`) |
 | `notify_ask_targets` | — (the close-shades question) |
 
-Alerts: `safety`, `blocked`, `cooling`, `bypass`, `bypass_fan`, `fan_started`, `fan_stopped`, `run_mode_on`, `run_mode_off`. Their strings are `text_<alert>_title`, `text_<alert>` and, for the cleared ones, `text_<alert>_cleared`.
+Alerts: `safety` (window stop), `too_warm` (temperature stop; uses `safety`'s settings until set), `blocked`, `cooling`, `bypass`, `bypass_fan`, `fan_started`, `fan_stopped`, `run_mode_on`, `run_mode_off`. Their strings are `text_<alert>_title`, `text_<alert>` and, for the cleared ones, `text_<alert>_cleared`.
 
 **Settings**
 
@@ -323,7 +322,7 @@ Alerts: `safety`, `blocked`, `cooling`, `bypass`, `bypass_fan`, `fan_started`, `
 | `failures_before_unavailable` | 3 |
 | `sidebar` | true |
 
-**Your actions (Starting, Stopping, Run Mode)**
+**Your actions (Actions and Run Mode tabs)**
 
 | Setting | Default |
 |---|---|
@@ -363,7 +362,7 @@ triggers:
       type: safety_stop
 ```
 
-The same values are variables in each event's **Your actions** (Starting, Stopping and Run Mode tabs).
+The same values are variables in each event's **Your actions** (Actions and Run Mode tabs).
 
 ---
 

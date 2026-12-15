@@ -673,3 +673,30 @@ async def test_close_question_uses_its_own_targets(hass, fan_http, freezer, wind
     await _tick(hass, freezer, seconds=31)
     assert tablet and tablet[0].data["data"]["tag"] == "airscape_close_shades"
     assert phones == []
+
+
+async def test_temperature_stop_has_its_own_alert_and_falls_back(hass, fan_http, freezer, windows_open) -> None:
+    notify = async_mock_service(hass, "notify", "phones")
+    hass.states.async_set(INDOOR, "70", {"unit_of_measurement": "°F"})
+    hass.states.async_set(OUTDOOR, "65", {"unit_of_measurement": "°F"})
+    fan_http.fanspd = 4
+    # Older settings: only the safety alert is set (texts too); the temperature stop uses them.
+    entry = await _setup(hass, indoor_sensors=[INDOOR], outdoor_sensors=[OUTDOOR], too_warm_delay=0,
+                         notify_targets=["notify.phones"], notify_safety=True, text_safety_title="WHF off")
+    engine = entry.runtime_data.engine
+    assert engine.alert_mode("too_warm") == "once"
+    hass.states.async_set(OUTDOOR, "72", {"unit_of_measurement": "°F"})
+    await hass.async_block_till_done()
+    assert notify[-1].data["title"] == "WHF off"
+
+
+async def test_temperature_stop_alert_set_on_its_own(hass, fan_http, windows_open) -> None:
+    notify = async_mock_service(hass, "notify", "phones")
+    hass.states.async_set(INDOOR, "70", {"unit_of_measurement": "°F"})
+    hass.states.async_set(OUTDOOR, "65", {"unit_of_measurement": "°F"})
+    fan_http.fanspd = 4
+    await _setup(hass, indoor_sensors=[INDOOR], outdoor_sensors=[OUTDOOR], too_warm_delay=0,
+                 notify_targets=["notify.phones"], notify_safety="once", notify_too_warm="off")
+    hass.states.async_set(OUTDOOR, "72", {"unit_of_measurement": "°F"})
+    await hass.async_block_till_done()
+    assert fan_http.fanspd == 0 and notify == []

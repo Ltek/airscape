@@ -100,8 +100,6 @@ from .const import (
     CONF_TEXT_BYPASS_ON_TITLE,
     CONF_TEXT_BYPASS_RESTORED,
     CONF_TEXT_BYPASS_RESTORED_TITLE,
-    CONF_TEXT_SAFETY,
-    CONF_TEXT_SAFETY_TITLE,
     CONF_TOO_WARM_DELAY,
     CONF_TOO_WARM_MARGIN,
     CONF_TOO_WARM_RUN_MODE_OFF,
@@ -125,6 +123,7 @@ from .const import (
     RUN_MODE_OFF,
     RUN_MODES,
     SPEED_PRESETS,
+    fallback_key,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -253,6 +252,9 @@ class AirscapeEngine:
 
     # ------------------------------------------------------------------ options / listeners
     def opt(self, key: str) -> Any:
+        old = fallback_key(key)
+        if old and key not in self.entry.options and old in self.entry.options:
+            return self.opt(old)
         value = self.entry.options.get(key, DEFAULTS.get(key))
         return DEFAULTS.get(key) if value is None and key in DEFAULTS else value
 
@@ -559,7 +561,7 @@ class AirscapeEngine:
         if self.run_mode == RUN_MODE_OFF and start_mode:
             await self.async_set_run_mode(start_mode, "Fan started")
         await self._keep_bypass_on()
-        for name in ("safety", "blocked"):
+        for name in ("safety", "too_warm", "blocked"):
             await self.clear_alert(name, "Fan started", cleared=True)
         await self.clear_alert("cooling", "Fan started")
         await self.clear_alert("fan_stopped", "Fan started")
@@ -692,6 +694,7 @@ class AirscapeEngine:
                 self._safety_stop(
                     "All windows closed",
                     run_mode_off=bool(self.opt(CONF_WINDOWS_RUN_MODE_OFF)),
+                    alert="safety",
                 ),
                 eager_start=False,
             )
@@ -703,6 +706,7 @@ class AirscapeEngine:
                 self._safety_stop(
                     "Outdoor temp above indoor",
                     run_mode_off=bool(self.opt(CONF_TOO_WARM_RUN_MODE_OFF)),
+                    alert="too_warm",
                 ),
                 eager_start=False,
             )
@@ -711,11 +715,11 @@ class AirscapeEngine:
         await self.alert("cooling", "text_cooling_title", "text_cooling")
         await self._fire("cooling_available")
 
-    async def _safety_stop(self, reason: str, run_mode_off: bool) -> None:
+    async def _safety_stop(self, reason: str, run_mode_off: bool, alert: str = "safety") -> None:
         self.blocked_reason = reason
         self._cancel_program(f"Safety stop: {reason}")
         self.record("safety", f"Safety stop: {reason}")
-        await self.alert("safety", CONF_TEXT_SAFETY_TITLE, CONF_TEXT_SAFETY, reason=reason)
+        await self.alert(alert, f"text_{alert}_title", f"text_{alert}", reason=reason)
         if run_mode_off and self.run_mode != RUN_MODE_OFF:
             await self.async_set_run_mode(RUN_MODE_OFF, f"Safety stop: {reason}")
             self.blocked_reason = reason
