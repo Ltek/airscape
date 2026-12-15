@@ -23,7 +23,7 @@ const LABEL = {
   events: { hibernate_on: "Hibernate turned on", hibernate_off: "Woke up from hibernate", fan_offline: "Fan offline", fan_online: "Fan back online", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", fan_started: "Fan started", fan_stopped: "Fan stopped (after the delay)", safety_stop: "Window or temperature stop", cooling_available: "Cooling available", start_blocked: "Start refused" },
   alerts: { safety: "Window stop", too_warm: "Temperature stop (too warm)", blocked: "Start refused", cooling: "Cooling available", bypass: "Bypass: run-mode switches", bypass_fan: "Bypass: run-mode-or-fan switches", fan_started: "Fan started", fan_stopped: "Fan stopped", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", offline: "Fan offline", hibernate_stop: "Fan started while hibernating", season: "Season start and end", season_hint: "Weather hint", idle_hint: "Not used for a while" },
 };
-const TABS = [["overview", "Overview"], ["runmode", "Run Mode"], ["actions", "Actions"],
+const TABS = [["overview", "Overview"], ["runmode", "Run Mode"], ["actions", "Actions"], ["season", "Seasons"],
   ["notifications", "Notifications"], ["settings", "Settings"]];
 // Links to the tabs of earlier builds
 const OLD_TABS = { programs: "runmode", temperatures: "runmode", safety: "actions", shades: "actions", alarm: "actions", starting: "actions", stopping: "actions" };
@@ -222,7 +222,7 @@ class AirscapePanel extends HTMLElement {
     if (!st) body = `<div class="muted pad">Loading…</div>`;
     else if (st.error) body = `<div class="hc"><div class="pad">${esc(st.error)}<div class="muted">Add the fan under Settings → Devices & services → Add integration → Airscape (Ltek).</div></div></div>`;
     else body = this._foldBar() + ({ overview: () => this._renderOverview(), runmode: () => this._renderRunMode(),
-      actions: () => this._renderActions(),
+      actions: () => this._renderActions(), season: () => this._renderSeason(),
       notifications: () => this._renderNotify(), settings: () => this._renderSettings() })[this._tab]();
     this._main.innerHTML = `
       <div class="top">
@@ -447,7 +447,7 @@ class AirscapePanel extends HTMLElement {
 
   /** A part inside a panel that folds: a flat row with its title and a summary; folded to begin with. */
   _sub(title, intro, rows, summary = "") {
-    const key = `${this._tab}:sub:${title.replace(/<[^>]*>/g, "")}`;
+    const key = `${this._tab}:sub:${this._scope ? `${this._scope}:` : ""}${title.replace(/<[^>]*>/g, "")}`;
     (this._foldKeys ||= []).push(key);
     const body = (intro ? `<div class="fold-intro muted">${intro}</div>` : "") + rows;
     const open = this._openCards?.has(key) || body.includes('class="errtxt');
@@ -507,11 +507,10 @@ class AirscapePanel extends HTMLElement {
         [`now ${e.cooling_available == null ? "—" : e.cooling_available ? "yes" : "no"} · ${esc(this._val("cooling_margin") ?? 0)}° cooler`, this._actionsSummary("cooling_available")].join(" "));
     // The two panels always show; the parts inside them fold.
     return this._fold("Modes", `<div class="parts">${modes}</div>`, "", true)
-      + this._fold("Temperatures", `<div class="parts">${temps}</div>`, "", true)
-      + this._fold("Season", `<div class="parts">${this._seasonParts()}</div>`, "", true);
+      + this._fold("Temperatures", `<div class="parts">${temps}</div>`, "", true);
   }
 
-  _seasonParts() {
+  _renderSeason() {
     const e = this._state.engine || {}, ch = this._state.choices;
     const seasons = this._val("seasons") || [];
     const md = (v) => { const [m, d] = String(v || "").split("-").map(Number); return m ? `${LABEL.months[m - 1]} ${d}` : "?"; };
@@ -524,20 +523,20 @@ class AirscapePanel extends HTMLElement {
     };
     const rows = seasons.map((x, i) => `<div class="lrow"><span class="unit">From</span>${dateCtl(i, "start")}<span class="unit">to</span>${dateCtl(i, "end")}
       <div class="grow"></div><button class="ibtn del" data-act="row-del" data-k="seasons" data-v="${i}" title="Remove"><ha-icon icon="mdi:delete-outline"></ha-icon></button></div>`).join("");
-    return this._sub("Hibernate", "The off-season. While hibernating the run mode is Off and locked; Sleep, Wake, Manual Start, disarm, bypass, shades and cooling available stop. The <b>Hibernate</b> switch entity, the Overview and the season dates turn it on and off.",
-        SROW("Hibernating now", "Applies at once.", SWITCH(`data-hib="1"`, !!e.hibernating, "Hibernate"))
+    const hib = this._fold("Hibernate", `<div class="fold-intro">The off-season. While hibernating the run mode is Off and locked; Sleep, Wake, Manual Start, disarm, bypass, shades and cooling available stop. The <b>Hibernate</b> switch entity, the Overview and the season dates turn it on and off.</div><div class="rowsbox">`
+        + SROW("Hibernating now", "Applies at once.", SWITCH(`data-hib="1"`, !!e.hibernating, "Hibernate"))
         + SROW("Keep the fan off", "When it starts (at the wall or anywhere), turn it off at once, open windows or not. Starts from Home Assistant are refused.", this._bool("hibernate_stop_fan", "Keep the fan off"))
         + SROW("Read the fan every", "While hibernating. A fan started at the wall is seen (and turned off) within this time.", this._num("hibernate_scan_interval", { min: 5, max: 3600, unit: "s" }), this._err("hibernate_scan_interval"))
-        + SROW("Watchdog while hibernating", "Off: no offline alert while hibernating (e.g. when you unplug the fan for the winter).", this._bool("hibernate_watchdog", "Watchdog")),
-        e.hibernating ? `<span class="badge on">hibernating</span>` : "awake")
-      + this._sub("Season dates", "Repeats every year. The end date is the last day of the season. A season may run over New Year.",
-        SROW("Seasons", "", `<div class="rows">${rows || `<div class="muted">No seasons.</div>`}
+        + SROW("Watchdog while hibernating", "Off: no offline alert while hibernating (e.g. when you unplug the fan for the winter). The watchdog itself is on the Settings tab.", this._bool("hibernate_watchdog", "Watchdog"))
+        + "</div>", e.hibernating ? `<span class="badge on">hibernating</span>` : "awake", true);
+    const dates = this._fold("Season dates", `<div class="fold-intro">Repeats every year. The end date is the last day of the season. A season may run over New Year.</div><div class="rowsbox">`
+        + SROW("Seasons", "", `<div class="rows">${rows || `<div class="muted">No seasons.</div>`}
           <button class="btn small" data-act="row-add" data-k="seasons" data-v='{"start":"06-01","end":"06-30"}'>+ Add a season</button></div>`, this._err("seasons"), true)
         + SROW("When a season starts", "While hibernating. Remind me: a notification with <b>Wake up</b> and <b>Remind me in a week</b>.", this._seg("season_start_action", ch.season_actions, LABEL.season_actions))
         + SROW("When a season ends", "While awake. Remind me: <b>Hibernate now</b> and <b>Not yet</b> (in a week again).", this._seg("season_end_action", ch.season_actions, LABEL.season_actions))
-        + SROW("At", "The time of day for season reminders and hints.", `<input type="time" step="60" data-k="season_time" data-type="time" value="${esc((this._val("season_time") || "").slice(0, 5))}">`, this._err("season_time")),
-        seasons.length ? `${seasons.map((x) => `${md(x.start)} – ${md(x.end)}`).join(" · ")}${nc ? ` · next: ${nc.kind === "start" ? "starts" : "ends"} ${when(nc.date)}` : ""}` : "none")
-      + this._sub("Weather hint", "While hibernating: when the evenings are cool and the house is warm, ask whether to wake up. At most once a week.",
+        + SROW("At", "The time of day for season reminders and hints.", `<input type="time" step="60" data-k="season_time" data-type="time" value="${esc((this._val("season_time") || "").slice(0, 5))}">`, this._err("season_time"))
+        + "</div>", seasons.length ? `${seasons.map((x) => `${md(x.start)} – ${md(x.end)}`).join(" · ")}${nc ? ` · next: ${nc.kind === "start" ? "starts" : "ends"} ${when(nc.date)}` : ""}` : "none", true);
+    const hints = this._sub("Weather hint", "While hibernating: when the evenings are cool and the house is warm, ask whether to wake up. At most once a week.",
         SROW("On", "", this._bool("hint_enabled", "Weather hint"))
         + (this._val("hint_enabled") ? SROW("On at least", "", `<span class="numwrap">${this._num("hint_days", { min: 1, max: 30 })}<span class="unit">of the last</span>${this._num("hint_of", { min: 1, max: 30, unit: "days" })}</span>`, this._err("hint_days") || this._err("hint_of"))
           + SROW("A warm house", "Indoor at or above this, and cooling available (Temperatures).", this._num("hint_indoor_min", { min: -40, max: 120, step: 0.5, unit: "°" }), this._err("hint_indoor_min"))
@@ -547,22 +546,30 @@ class AirscapePanel extends HTMLElement {
         SROW("On", "", this._bool("idle_enabled", "Idle suggestion"))
         + (this._val("idle_enabled") ? SROW("After", e.last_run ? `Last ran ${esc(when(e.last_run))}.` : "", this._num("idle_days", { min: 1, max: 365, unit: "days" }), this._err("idle_days")) : ""),
         this._val("idle_enabled") ? `${esc(this._val("idle_days"))} days` : "off");
+    return hib + dates + this._fold("Hints", `<div class="parts">${hints}</div>`, "", true)
+      + this._panels([
+        ["Notifications", () => this._alertCard("season", "At a season's start or end: a reminder with buttons, or the news that it switched on its own (Season dates, above).")
+          + this._alertCard("season_hint", "While hibernating: cool evenings and a warm house. Buttons: wake up, remind me in a week.")
+          + this._alertCard("idle_hint", "While awake: the fan hasn't run for a while. Buttons: hibernate now, not yet.")
+          + this._alertCard("hibernate_stop", "The fan started while hibernating and was turned off.")],
+        ["Your actions", () => this._event("hibernate_on", "Hibernate was turned on: by you, the season's end or a notification. The run mode is Off by then.")
+          + this._event("hibernate_off", "Woke up from hibernate.")],
+      ]);
   }
 
   /** Panels that always show, with their parts as flat rows that fold. */
   _panels(list) {
     return list.map(([title, render]) => {
       this._flat = true;
+      this._scope = title;
       let inner;
-      try { inner = render(); } finally { this._flat = false; }
+      try { inner = render(); } finally { this._flat = false; this._scope = ""; }
       return this._fold(title, `<div class="parts">${inner}</div>`, "", true);
     }).join("");
   }
 
   _renderActions() {
     return this._panels([["Starting", () => this._renderStarting()], ["Stopping", () => this._renderStopping()],
-      ["Season", () => this._event("hibernate_on", "Hibernate was turned on: by you, the season's end or a notification. The run mode is Off by then.")
-        + this._event("hibernate_off", "Woke up from hibernate.")],
       ["Watchdog", () => this._event("fan_offline", "The fan hasn't answered for the watchdog's time (Settings tab).")
         + this._event("fan_online", "The fan answers again after being offline.")]]);
   }
@@ -731,11 +738,7 @@ class AirscapePanel extends HTMLElement {
       ["Temperature", () => this._alertCard("too_warm", "The temperature stop turned the fan off. Clears when the fan runs again.")
         + this._alertCard("cooling", "It became cooler outside than inside (Run Mode tab). Clears when it isn't, or the fan or run mode is turned on.")],
       ["Windows", () => this._alertCard("safety", "The window stop turned the fan off. Clears when the fan runs again.")],
-      ["Season", () => this._alertCard("season", "At a season's start or end: a reminder with buttons, or the news that it switched on its own (Run Mode tab).")
-        + this._alertCard("season_hint", "While hibernating: cool evenings and a warm house. Buttons: wake up, remind me in a week.")
-        + this._alertCard("idle_hint", "While awake: the fan hasn't run for a while. Buttons: hibernate now, not yet.")
-        + this._alertCard("hibernate_stop", "The fan started while hibernating and was turned off.")],
-    ]);
+    ]) + `<div class="hc note"><ha-icon icon="mdi:sleep"></ha-icon><div class="grow"><b>Hibernate and season notifications</b> (season start and end, the weather hint, not used for a while, the fan started while hibernating) are on the <a href="#" data-act="tab" data-v="season">Seasons</a> tab, with everything else about hibernating.</div><button class="btn" data-act="tab" data-v="season">Go to Seasons</button></div>`;
   }
 
 
@@ -748,7 +751,7 @@ class AirscapePanel extends HTMLElement {
       + SROW("Wait for the doors to open for at most", "Starting from off, the fan reports speed 0 until its doors are open.", this._num("door_timeout", { min: 10, max: 600, unit: "s" }), this._err("door_timeout"))
       + SROW("Unavailable after this many failed polls in a row", "Until then the last state is kept.", this._num("failures_before_unavailable", { min: 1, max: 20 }), this._err("failures_before_unavailable"))
       + SROW("Show in the sidebar", "This page is always under the integration's Configure.", this._bool("sidebar", "Sidebar")))
-    + this._card("Watchdog", "Alerts when the fan stops answering (Notifications → Fan → Fan offline). On by default; whether it stays on while hibernating is on Run Mode → Season.",
+    + this._card("Watchdog", "Alerts when the fan stops answering (Notifications → Fan → Fan offline). On by default; whether it stays on while hibernating is on the Seasons tab.",
       SROW("On", "", this._bool("watchdog", "Watchdog"))
       + (this._val("watchdog") ? SROW("When the fan hasn't answered for", "A missed poll or two don't count (Unavailable after… above).", this._num("watchdog_delay", { min: 1, max: 1440, unit: "min" }), this._err("watchdog_delay")) : ""),
       this._val("watchdog") ? `${esc(this._val("watchdog_delay") ?? 5)} min` : `<span class="warntxt">off</span>`)
@@ -1104,6 +1107,8 @@ const STYLE = `
   .sfold-b > .subh { margin-left: 0; margin-right: 0; }
   .sfold-b > .subh:first-child, .rowsbox > .subh:first-child { border-top: 0; padding-top: 0; margin-top: var(--ltek-sp-1); }
   .subh + .srow, .subh + .fold-intro + .srow { border-top: 0 !important; }
+  .hc.note { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+  .hc.note ha-icon { --mdc-icon-size: 24px; color: var(--as-c-theme-accent); }
   .banner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin: 0 0 16px; border-radius: var(--ltek-r-panel);
     border: 1px solid var(--divider-color); background: var(--card-background-color); }
   .banner ha-icon { --mdc-icon-size: 26px; }

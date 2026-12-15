@@ -206,9 +206,10 @@ summary); *Expand all* opens a whole tab. To change the fan's address, use **Rec
 | Tab | What's on it |
 |---|---|
 | **Overview** | Status and controls only (a banner while hibernating or offline, with Wake up): the fan, run mode, speed, Open / Close shades, Add an hour, the house temperatures and windows, and the History Log (folded) |
-| **Run Mode** | Set once, rarely changed; the parts fold. **Season**: Hibernate (keep the fan off, how often to read it, the watchdog), season dates and what happens at their start and end, the weather hint, not used for a while. **Modes**: the speed presets (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start. **Temperatures**: the indoor and outdoor sensors, Cooling available and its actions |
+| **Run Mode** | Set once, rarely changed; the parts fold. **Modes**: the speed presets (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start. **Temperatures**: the indoor and outdoor sensors, Cooling available and its actions |
 | **Actions** | **Starting**: start checks, open shades, disarm, bypass switches, and the actions for run mode turned on, fan started and start refused. **Stopping**: the window stop (with the windows it watches, open or closed) and the temperature stop, each with its on/off switch, after the fan stops, close shades, and the actions for a stop, fan stopped and run mode turned off. Each step folds |
-| **Notifications** | Global Defaults (default targets, how often to repeat, the most times or until acknowledged); then panels for Fan, Run Mode, Shades, Bypass, Temperature and Windows, each notification (off, once or repeating) with its own targets and repeat settings, or the defaults, and its Notification Strings |
+| **Seasons** | Everything about the off-season: **Hibernate** (keep the fan off, how often to read it, the watchdog while hibernating), **Season dates** and what happens at their start and end, **Hints** (weather, not used for a while), their **Notifications** and **Your actions** |
+| **Notifications** | Global Defaults (default targets, how often to repeat, the most times or until acknowledged); then panels for Fan, Run Mode, Shades, Bypass, Temperature and Windows (the season notifications are on the Seasons tab), each notification (off, once or repeating) with its own targets and repeat settings, or the defaults, and its Notification Strings |
 | **Settings** | The fan's connection, the watchdog, the sidebar, and **export and import** of every setting |
 
 Each event's **Your actions** runs one of: actions you write (YAML, as in a script), a script you pick, or an
@@ -220,7 +221,7 @@ variables (`type`, `run_mode`, `previous`, `reason`, `speed`, `indoor`, `outdoor
 
 Every setting by its name in an exported file, with its default (— = empty or off). A file you import only needs the settings it changes.
 
-**Run Mode: Season**
+**Seasons tab**
 
 | Setting | Default |
 |---|---|
@@ -357,7 +358,7 @@ Alerts: `safety` (window stop), `too_warm` (temperature stop; uses `safety`'s se
 | `watchdog_delay` | 5 |
 | `sidebar` | true |
 
-**Your actions (Actions and Run Mode tabs)**
+**Your actions (Actions, Run Mode and Seasons tabs)**
 
 | Setting | Default |
 |---|---|
@@ -397,7 +398,7 @@ triggers:
       type: safety_stop
 ```
 
-The same values are variables in each event's **Your actions** (Actions and Run Mode tabs).
+The same values are variables in each event's **Your actions** (Actions, Run Mode and Seasons tabs).
 
 ---
 
