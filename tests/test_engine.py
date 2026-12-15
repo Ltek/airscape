@@ -517,3 +517,102 @@ async def test_wake_at_dawn_or_sunrise(hass, fan_http, freezer, windows_open, ev
     assert fan_http.fanspd == 2  # the wake speed (low)
     # And it's set for the next day.
     assert entry.runtime_data.engine.next_wake > when + timedelta(hours=20)
+
+
+# ----------------------------------------------------------------------------- alerts
+async def test_repeating_safety_alert_until_the_fan_runs_again(hass, fan_http, freezer) -> None:
+    notify = async_mock_service(hass, "notify", "phones")
+    hass.states.async_set(WINDOW, "on")
+    fan_http.fanspd = 3
+    entry = await _setup(hass, windows_entities=[WINDOW], windows_delay=0, notify_targets=["notify.phones"],
+                         notify_safety="repeat", notify_safety_every=10, notify_safety_max=3,
+                         notify_safety_cleared=True, fan_stop_run_mode_off=False)
+    hass.states.async_set(WINDOW, "off")
+    await hass.async_block_till_done()
+    sent = [c for c in notify if c.data["message"] != "clear_notification"]
+    assert len(sent) == 1 and sent[0].data["data"]["tag"] == "airscape_safety"
+    assert sent[0].data["data"]["actions"][0]["action"] == "AIRSCAPE_ACK_SAFETY"
+    await _tick(hass, freezer, minutes=10, seconds=1)
+    await _tick(hass, freezer, minutes=10, seconds=1)
+    await _tick(hass, freezer, minutes=10, seconds=1)
+    sent = [c for c in notify if c.data["message"] != "clear_notification"]
+    assert len(sent) == 3  # at most 3
+    # A new stop, then the fan runs again: it clears, with the cleared message.
+    hass.states.async_set(WINDOW, "on")
+    await hass.async_block_till_done()
+    fan_http.fanspd = 2
+    await _poll(hass, entry)
+    hass.states.async_set(WINDOW, "off")
+    await hass.async_block_till_done()
+    assert fan_http.fanspd == 0
+    assert "safety" in entry.runtime_data.engine._repeats
+    hass.states.async_set(WINDOW, "on")
+    await hass.async_block_till_done()
+    fan_http.fanspd = 2
+    await _poll(hass, entry)
+    assert "safety" not in entry.runtime_data.engine._repeats
+    assert {"message": "clear_notification", "data": {"tag": "airscape_safety"}} in [c.data for c in notify]
+    assert notify[-1].data["message"] == "Airscape is running again."
+
+
+async def test_acknowledge_stops_a_repeating_alert(hass, fan_http, freezer) -> None:
+    notify = async_mock_service(hass, "notify", "phones")
+    hass.states.async_set(WINDOW, "off")
+    entry = await _setup(hass, windows_entities=[WINDOW], notify_targets=["notify.phones"],
+                         notify_blocked="repeat", notify_blocked_every=5, notify_blocked_max=10)
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call("fan", "turn_on", {"entity_id": FAN}, blocking=True)
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "AIRSCAPE_ACK_BLOCKED"})
+    await hass.async_block_till_done()
+    count = len(notify)
+    await _tick(hass, freezer, minutes=20)
+    assert len(notify) == count
+    assert "blocked" not in entry.runtime_data.engine._repeats
+
+
+async def test_refused_start_alert_clears_when_a_window_opens(hass, fan_http) -> None:
+    notify = async_mock_service(hass, "notify", "phones")
+    hass.states.async_set(WINDOW, "off")
+    entry = await _setup(hass, windows_entities=[WINDOW], notify_targets=["notify.phones"],
+                         notify_blocked="repeat", notify_blocked_cleared=True)
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call("fan", "turn_on", {"entity_id": FAN}, blocking=True)
+    hass.states.async_set(WINDOW, "on")
+    await hass.async_block_till_done()
+    assert "blocked" not in entry.runtime_data.engine._repeats
+    assert notify[-1].data["message"] == "Airscape can start now."
+
+
+async def test_cooling_alert_and_old_true_false_settings(hass, fan_http) -> None:
+    notify = async_mock_service(hass, "notify", "phones")
+    hass.states.async_set(INDOOR, "75", {"unit_of_measurement": "°F"})
+    hass.states.async_set(OUTDOOR, "76", {"unit_of_measurement": "°F"})
+    entry = await _setup(hass, indoor_sensors=[INDOOR], outdoor_sensors=[OUTDOOR],
+                         notify_targets=["notify.phones"], notify_cooling="once",
+                         notify_safety=False, notify_bypass=True)
+    engine = entry.runtime_data.engine
+    assert engine.alert_mode("safety") == "off" and engine.alert_mode("bypass") == "once"
+    assert engine.alert_mode("cooling") == "once"
+    hass.states.async_set(OUTDOOR, "70", {"unit_of_measurement": "°F"})
+    await hass.async_block_till_done()
+    assert notify[-1].data == {"title": "Airscape - cool outside",
+                               "message": "Outside 70.0°, inside 75.0°. Turn on the fan?"}
+
+
+async def test_event_actions_can_run_a_script_or_an_automation(hass, fan_http, windows_open) -> None:
+    scripts = async_mock_service(hass, "script", "turn_on")
+    autos = async_mock_service(hass, "automation", "trigger")
+    entry = await _setup(hass, actions_run_mode_on_how="script", actions_run_mode_on_script="script.open_up",
+                         actions_run_mode_off_how="automation",
+                         actions_run_mode_off_automation="automation.closed_up",
+                         actions_run_mode_off_skip_conditions=True,
+                         actions_run_mode_on=[{"action": "test.never"}])
+    await _run_mode(hass, "Multi Speed")
+    await _run_mode(hass, "Off")
+    await hass.async_block_till_done()
+    assert scripts[0].data["entity_id"] == "script.open_up"
+    assert scripts[0].data["variables"]["run_mode"] == "Multi Speed"
+    assert autos[0].data["entity_id"] == "automation.closed_up"
+    assert autos[0].data["skip_condition"] is True
+    assert autos[0].data["variables"]["type"] == "run_mode_off"
+    assert "run_mode_on" not in entry.runtime_data.engine._scripts  # the YAML isn't used

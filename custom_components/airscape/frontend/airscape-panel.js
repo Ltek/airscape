@@ -13,20 +13,17 @@ const LABEL = {
   open_when: { always: "Always", after_sunset: "Only after sunset", never: "Never" },
   close_when: { always: "Close them", ask: "Ask first", never: "Leave them" },
   wake_when: { time: "A time", dawn: "Dawn", sunrise: "Sunrise" },
+  notify_modes: { off: "Off", once: "Once", repeat: "Repeat" },
+  action_how: { yaml: "Write actions", script: "Run a script", automation: "Run an automation" },
   disarm_methods: { none: "Nothing", house_modes: "House Modes", alarm_panel: "Alarm panel", script: "A script" },
   alarm_states: { disarmed: "Disarmed", armed_home: "Armed home", armed_away: "Armed away", armed_night: "Armed night", armed_vacation: "Armed vacation", armed_custom_bypass: "Armed custom bypass" },
   events: { run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", fan_started: "Fan started", fan_stopped: "Fan stopped (after the delay)", safety_stop: "Safety stop", cooling_available: "Cooling available", start_blocked: "Start refused" },
+  alerts: { safety: "Safety stop", blocked: "Start refused", cooling: "Cooling available", bypass: "Bypass: run-mode switches", bypass_fan: "Bypass: run-mode-or-fan switches", fan_started: "Fan started", fan_stopped: "Fan stopped", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off" },
 };
-const TEXTS = [
-  ["text_safety_title", "text_safety", "Safety stop"],
-  ["text_blocked_title", "text_blocked", "Start refused"],
-  ["text_bypass_on_title", "text_bypass_on", "Bypass turned on"],
-  ["text_bypass_restored_title", "text_bypass_restored", "Bypass restored"],
-  ["text_ask_title", "text_ask", "Close shades question"],
-];
-const TABS = [["overview", "Overview"], ["actions", "Actions"], ["safety", "Safety"], ["temperatures", "Temperatures"],
-  ["shades", "Shades"], ["alarm", "Alarm & Bypass"], ["notifications", "Notifications"], ["settings", "Settings"]];
-const OLD_TABS = { programs: "actions" };
+const TABS = [["overview", "Overview"], ["runmode", "Run Mode"], ["starting", "Starting"], ["stopping", "Stopping"],
+  ["notifications", "Notifications"], ["settings", "Settings"]];
+// Links to the tabs of earlier builds
+const OLD_TABS = { programs: "runmode", actions: "runmode", temperatures: "runmode", safety: "stopping", shades: "starting", alarm: "starting" };
 
 /** A settings row, as Home Assistant's own pages: the title and a description on the left, the control beside them. */
 const SROW = (title, desc, ctl, err = "", wide = false) => `<div class="srow ${wide ? "wide" : ""}"><div class="sinfo"><div class="stitle">${title}</div>${desc ? `<div class="sdesc">${desc}</div>` : ""}${err ? `<div class="errtxt">${esc(err)}</div>` : ""}</div><div class="sctl">${ctl}</div></div>`;
@@ -64,7 +61,6 @@ class AirscapePanel extends HTMLElement {
     this._q = {};             // picker search text
     this._msg = null;
     this._entryId = null;
-    this._import = {};
   }
 
   set hass(h) {
@@ -222,8 +218,8 @@ class AirscapePanel extends HTMLElement {
     let body;
     if (!st) body = `<div class="muted pad">Loading…</div>`;
     else if (st.error) body = `<div class="hc"><div class="pad">${esc(st.error)}<div class="muted">Add the fan under Settings → Devices & services → Add integration → Airscape (Ltek).</div></div></div>`;
-    else body = this._foldBar() + ({ overview: () => this._renderOverview(), actions: () => this._renderActionsTab(), safety: () => this._renderSafety(),
-      temperatures: () => this._renderTemps(), shades: () => this._renderShades(), alarm: () => this._renderAlarm(),
+    else body = this._foldBar() + ({ overview: () => this._renderOverview(), runmode: () => this._renderRunMode(),
+      starting: () => this._renderStarting(), stopping: () => this._renderStopping(),
       notifications: () => this._renderNotify(), settings: () => this._renderSettings() })[this._tab]();
     this._main.innerHTML = `
       <div class="top">
@@ -381,11 +377,6 @@ class AirscapePanel extends HTMLElement {
           `<div class="speed"><button class="btn" data-act="speed" data-v="${Math.max(0, f.speed - 1)}" ${f.speed ? "" : "disabled"}>−</button>
            ${Array.from({ length: maxs + 1 }, (_, i) => `<button class="sp ${i === f.speed ? "on" : ""}" data-act="speed" data-v="${i}">${i === 0 ? "Off" : i}</button>`).join("")}
            <button class="btn" data-act="speed" data-v="${Math.min(maxs, f.speed + 1)}">+</button></div>`)}
-        ${SROW("Speed presets", "The speeds Sleep and Wake use.",
-          `<div class="presets">${ch.speed_presets.map((k) => `<label>${esc(LABEL.presets[k.replace("_speed", "")])}<input type="number" min="1" max="${maxs}" data-preset="${k}" value="${esc(e.presets?.[k] ?? "")}"></label>`).join("")}</div>`)}
-        ${SROW("Safety stops", "Turn a stop off only while you need to (e.g. testing).",
-          `<div class="sw-list"><label class="swl">${SWITCH(`data-safety="safety_windows"`, e.safety?.safety_windows !== false, "Stop when windows close")} Stop when windows close</label>
-           <label class="swl">${SWITCH(`data-safety="safety_too_warm"`, e.safety?.safety_too_warm !== false, "Stop when too warm")} Stop when too warm</label></div>`)}
         ${SROW("Quick actions", "", `<div class="row-btns"><button class="btn" data-act="cmd" data-v="open_shades"><ha-icon icon="mdi:roller-shade"></ha-icon> Open shades</button>
           <button class="btn" data-act="cmd" data-v="close_shades"><ha-icon icon="mdi:roller-shade-closed"></ha-icon> Close shades</button>
           <button class="btn" data-act="cmd" data-v="add_time" ${f.speed ? "" : "disabled"}><ha-icon icon="mdi:timer-plus-outline"></ha-icon> Add an hour</button></div>`)}`,
@@ -397,7 +388,7 @@ class AirscapePanel extends HTMLElement {
           ${tile("mdi:snowflake-thermometer", "Cooling available", e.cooling_available == null ? "—" : e.cooling_available ? "Yes" : "No")}
           ${tile("mdi:window-open-variant", "Windows open", e.windows_open == null ? "unknown" : e.windows_open ? "Yes" : "All closed")}
         </div>
-        ${!(e.windows || []).length ? `<div class="fold-intro muted">No window sensors chosen yet: the window stop and start check are off. Set them on the <a href="#" data-act="tab" data-v="safety">Safety</a> tab.</div>` : ""}`,
+        ${!(e.windows || []).length ? `<div class="fold-intro muted">No window sensors chosen yet: the window stop and start check are off. Set them on the <a href="#" data-act="tab" data-v="stopping">Stopping</a> tab.</div>` : ""}`,
         "")
       + this._fold("History Log", `
         <div class="fold-intro">Running: <b>${esc(e.program || "Idle")}</b>${e.last_stop ? ` · Last stop: <b>${esc(e.last_stop.reason)}</b> (${esc(ago(e.last_stop.time))})` : ""}${e.blocked_reason ? ` · <span class="warntxt">Sleep and Wake held: ${esc(e.blocked_reason)}</span>` : ""}</div>
@@ -417,22 +408,53 @@ class AirscapePanel extends HTMLElement {
     if (t) t.innerHTML = this._tilesHtml();
   }
 
-  _renderActionsTab() {
+  /** A heading inside a section. */
+  _subh(text) { return `<div class="subh">${text}</div>`; }
+
+  /** An event's own actions: written here, a script, or an automation, with the event's values as variables. */
+  _yourActions(t) {
+    const how = this._val(`actions_${t}_how`) || "yaml";
+    const v = String(this._val(`actions_${t}`) || "");
+    let ctl;
+    if (how === "script") ctl = SROW("Script", "It gets the event's values as variables.", this._combo(`actions_${t}_script`, { domains: ["script"], placeholder: "Pick a script…" }), this._err(`actions_${t}_script`));
+    else if (how === "automation") ctl = SROW("Automation", "Run as if triggered, with the event's values as variables.", this._combo(`actions_${t}_automation`, { domains: ["automation"], placeholder: "Pick an automation…" }), this._err(`actions_${t}_automation`))
+      + SROW("Skip its conditions", "", this._bool(`actions_${t}_skip_conditions`, "Skip conditions"));
+    else ctl = SROW("Actions", "YAML, as in a script (in the script editor: the three-dot menu → Edit in YAML, then copy it here).",
+      `<textarea rows="${Math.min(16, Math.max(4, v.split("\n").length + 1))}" data-k="actions_${t}" data-type="text" spellcheck="false" placeholder="- action: notify.parent_phones&#10;  data:&#10;    message: &quot;{{ reason }}&quot;">${esc(v)}</textarea>`, this._err(`actions_${t}`), true);
+    return this._subh("Your actions")
+      + `<div class="fold-intro muted">Run after Airscape's own steps. Values: <code>type</code>, <code>run_mode</code>, <code>previous</code>, <code>reason</code>, <code>speed</code>, <code>indoor</code>, <code>outdoor</code>. Also fired as <code>airscape_event</code> (type <code>${esc(t)}</code>).</div>`
+      + SROW("How", "", this._seg(`actions_${t}_how`, this._state.choices.action_how, LABEL.action_how)) + ctl;
+  }
+  _actionsSummary(t) {
+    const how = this._val(`actions_${t}_how`) || "yaml";
+    if (how === "yaml") return String(this._val(`actions_${t}`) || "").trim() ? `<span class="badge on">your actions</span>` : "";
+    const target = this._val(`actions_${t}_${how}`);
+    return target ? `<span class="badge on">${esc(this._name("entity", target))}</span>` : "";
+  }
+  /** A section for an event: optional settings rows, then Your actions. */
+  _event(t, intro = "", rows = "", summary = "") {
+    return this._card(LABEL.events[t] || t, intro, rows + this._yourActions(t), [summary, this._actionsSummary(t)].filter(Boolean).join(" "));
+  }
+
+  // ---- Run Mode: the run modes and temperatures, set once and rarely changed
+  _renderRunMode() {
     const ch = this._state.choices, e = this._state.engine || {};
+    const maxs = this._state.fan.max_speed || 10;
     const ww = this._val("wake_when") || "time";
     const nextWake = e.next_wake ? new Date(e.next_wake).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
     const steps = (path) => (this._val(path) || []).map((x) => LABEL.presets[x.speed]?.replace(" speed", "")).join(" → ");
     const wakeAt = ww === "time" ? (this._val("wake_time") || "").slice(0, 5) || "off"
       : `${LABEL.wake_when[ww]}${Number(this._val("wake_offset")) ? ` ${Number(this._val("wake_offset")) > 0 ? "+" : ""}${this._val("wake_offset")} min` : ""}`;
-    const extra = ch.events.map((t) => {
-      const v = String(this._val(`actions_${t}`) || "");
-      return this._card(`Extra: ${LABEL.events[t] || t}`,
-        `Your own actions, run after Airscape's own steps when this happens. YAML, as in a script (in the script editor, ⋮ → Edit in YAML, then copy it here). Variables: <code>type</code>, <code>run_mode</code>, <code>previous</code>, <code>reason</code>, <code>speed</code>, <code>indoor</code>, <code>outdoor</code>. It's also fired as <code>airscape_event</code> (type <code>${esc(t)}</code>) for your own automations.`,
-        SROW("Actions", "", `<textarea rows="${Math.min(16, Math.max(4, v.split("\n").length + 1))}" data-k="actions_${t}" data-type="text" spellcheck="false" placeholder="- action: notify.parent_phones&#10;  data:&#10;    message: &quot;{{ reason }}&quot;">${esc(v)}</textarea>`,
-          this._err(`actions_${t}`), true),
-        v.trim() ? `<span class="badge on">set</span>` : `<span class="muted">none</span>`);
-    }).join("");
-    return this._card("Sleep (Multi Speed and Constant)", "Runs when the run mode is <b>Multi Speed</b> or <b>Constant</b> and the entity below has the state for the delay. Any run-mode change, safety stop or fan stop cancels it, and it never restarts the fan after a safety stop.",
+    const temp = (s) => this._isTemp(s);
+    const presets = ch.speed_presets.map((k) => `${LABEL.presets[k.replace("_speed", "")].replace(" speed", "")} ${e.presets?.[k] ?? "?"}`).join(" · ");
+    return this._card("Speed presets", "The speeds Sleep and Wake use. A change applies at once.",
+      SROW("Presets", "", `<div class="presets">${ch.speed_presets.map((k) => `<label>${esc(LABEL.presets[k.replace("_speed", "")])}<input type="number" min="1" max="${maxs}" data-preset="${k}" value="${esc(e.presets?.[k] ?? "")}"></label>`).join("")}</div>`),
+      esc(presets))
+    + this._card("Safety stops", "Turn a stop off only while you need to (e.g. testing). A change applies at once. What each stop does is on the Stopping tab.",
+      SROW("Stop when windows close", "", SWITCH(`data-safety="safety_windows"`, e.safety?.safety_windows !== false, "Stop when windows close"))
+      + SROW("Stop when too warm", "", SWITCH(`data-safety="safety_too_warm"`, e.safety?.safety_too_warm !== false, "Stop when too warm")),
+      `windows ${e.safety?.safety_windows !== false ? "on" : "<b>off</b>"} · too warm ${e.safety?.safety_too_warm !== false ? "on" : "<b>off</b>"}`)
+    + this._card("Sleep (Multi Speed and Constant)", "Runs when the run mode is <b>Multi Speed</b> or <b>Constant</b> and the entity below has the state for the delay. Any run-mode change, safety stop or fan stop cancels it, and it never restarts the fan after a safety stop.",
       SROW("Start when this entity…", "E.g. your house mode.", this._combo("program_entity", { placeholder: "Pick an entity…" }), this._err("program_entity"))
       + SROW("…has this state", this._val("program_entity") ? `Now: <b>${esc(this._hass?.states?.[this._val("program_entity")]?.state ?? "?")}</b>` : "", this._text("program_state", "Sleep"), this._err("program_state"))
       + SROW("…for", "", this._num("program_delay", { min: 0, max: 240, unit: "min" }), this._err("program_delay"))
@@ -449,61 +471,28 @@ class AirscapePanel extends HTMLElement {
       + SROW("Wake speed (Constant)", "", this._select("wake_constant", ch.presets, LABEL.presets))
       + SROW("Only wind down a running fan", "Off: the wake steps also start a fan that is off (the start checks still apply).", this._bool("wake_only_if_running", "Only a running fan")),
       `${esc(wakeAt)} · ${esc(steps("wake_multi_steps"))}`)
-    + this._card("Starting by hand", "",
+    + this._card("Manual Start", "",
       SROW("When the fan is started while the run mode is Off", "At the wall control or in Home Assistant.", this._select("manual_start", ch.manual_start, LABEL.manual_start)),
       esc(LABEL.manual_start[this._val("manual_start")] || ""))
-    + extra;
-  }
-
-  _renderSafety() {
-    const ch = this._state.choices;
-    const guard = this._val("guard_alarm_entity");
-    return this._card("Windows", "A whole house fan pulls air in through open windows; with every window shut it can pull air down a chimney or a gas appliance's flue. Unavailable sensors are skipped.",
-      SROW("Windows (label)", "Every binary sensor and cover with this label.", this._combo("windows_label", { kind: "label", placeholder: "Pick a label…" }), this._err("windows_label"))
-      + SROW("Windows (entities)", "And/or these.", this._combo("windows_entities", { domains: ["binary_sensor", "cover"], multi: true }), this._err("windows_entities"))
-      + SROW("Stop when every window has been closed for", "", this._num("windows_delay", { min: 0, max: 600, unit: "s" }), this._err("windows_delay"))
-      + SROW("Also set the run mode to Off right away", "Otherwise it goes Off after the fan-stop delay below.", this._bool("windows_run_mode_off", "Run mode Off")))
-    + this._card("Too warm", `Uses the <a href="#" data-act="tab" data-v="temperatures">combined temperatures</a>. Acts when it becomes too warm while the fan runs.`,
-      SROW("Outside warmer than inside by more than", "0: as soon as outside is warmer.", this._num("too_warm_margin", { min: -10, max: 30, step: 0.5, unit: "°" }), this._err("too_warm_margin"))
-      + SROW("For", "How long it must stay too warm. 0: at once (one reading).", this._num("too_warm_delay", { min: 0, max: 120, unit: "min" }), this._err("too_warm_delay"))
-      + SROW("Also set the run mode to Off", "", this._bool("too_warm_run_mode_off", "Run mode Off")))
-    + this._card("After the fan stops", "Whatever stopped it: the wall control, the timer, a safety stop.",
-      SROW("When the fan has been off for", "", this._num("fan_stop_delay", { min: 0, max: 3600, unit: "s" }), this._err("fan_stop_delay"))
-      + SROW("…set the run mode to Off", "The shades step on the Shades tab runs then too.", this._bool("fan_stop_run_mode_off", "Run mode Off")))
-    + this._card("Start checks", "A start from Home Assistant (the fan, the speed, Sleep and Wake, this page) is refused when these say no. A start at the wall with every window closed is stopped by the window stop.",
-      SROW("Refuse when every window is closed", "", this._bool("guard_windows", "Windows check"))
-      + SROW("Refuse unless this alarm panel…", "Optional.", this._combo("guard_alarm_entity", { domains: ["alarm_control_panel"], placeholder: "Pick an alarm panel…" }), this._err("guard_alarm_entity"))
-      + (guard ? SROW("…is in one of these states", `Now: <b>${esc(this._hass?.states?.[guard]?.state ?? "?")}</b>`,
-        `<div class="checks">${ch.alarm_states.map((s) => `<label class="check"><input type="checkbox" data-multi="guard_alarm_states" value="${s}" ${(this._val("guard_alarm_states") || []).includes(s) ? "checked" : ""}> ${esc(LABEL.alarm_states[s])}</label>`).join("")}</div>`, this._err("guard_alarm_states")) : ""));
-  }
-
-  _renderTemps() {
-    const ch = this._state.choices, e = this._state.engine || {};
-    const temp = (s) => this._isTemp(s);
-    return this._card("Indoor", `Now: <b>${e.indoor ?? "—"}°</b>`,
+    + this._card("Indoor", `Now: <b>${e.indoor ?? "—"}°</b>`,
       SROW("Sensors", "Any number; unavailable ones are skipped.", this._combo("indoor_sensors", { domains: ["sensor"], multi: true, filter: temp }), this._err("indoor_sensors"))
-      + SROW("Combine by", "", this._seg("indoor_rule", ch.rules, LABEL.rules)))
+      + SROW("Combine by", "", this._seg("indoor_rule", ch.rules, LABEL.rules)),
+      `${e.indoor ?? "—"}° · ${esc(LABEL.rules[this._val("indoor_rule")] || "")} of ${(this._val("indoor_sensors") || []).length}`)
     + this._card("Outdoor", `Now: <b>${e.outdoor ?? "—"}°</b>`,
       SROW("Sensors", "With two or more, <b>Lowest</b> means one sunny sensor can't stop the fan.", this._combo("outdoor_sensors", { domains: ["sensor"], multi: true, filter: temp }), this._err("outdoor_sensors"))
-      + SROW("Combine by", "", this._seg("outdoor_rule", ch.rules, LABEL.rules)))
-    + this._card("Cooling available", "A sensor (and the <i>cooling available</i> extra action) that says the evening is cool enough to run the fan.",
+      + SROW("Combine by", "", this._seg("outdoor_rule", ch.rules, LABEL.rules)),
+      `${e.outdoor ?? "—"}° · ${esc(LABEL.rules[this._val("outdoor_rule")] || "")} of ${(this._val("outdoor_sensors") || []).length}`)
+    + this._card("Cooling available", "Says the evening is cool enough to run the fan: a sensor, a notification (Notifications tab) and your actions below.",
       SROW("Outside cooler than inside by at least", "Ignored with no indoor sensors.", this._num("cooling_margin", { min: 0, max: 30, step: 0.5, unit: "°" }), this._err("cooling_margin"))
-      + SROW("And outside at or below", "Optional.", this._num("cooling_max_outdoor", { min: -40, max: 120, step: 0.5, unit: "°", placeholder: "any" }), this._err("cooling_max_outdoor")));
+      + SROW("And outside at or below", "Optional.", this._num("cooling_max_outdoor", { min: -40, max: 120, step: 0.5, unit: "°", placeholder: "any" }), this._err("cooling_max_outdoor"))
+      + this._yourActions("cooling_available"),
+      [`now: ${e.cooling_available == null ? "—" : e.cooling_available ? "yes" : "no"}`, this._actionsSummary("cooling_available")].join(" "));
   }
 
-  _renderShades() {
-    const ch = this._state.choices;
-    return this._card("Open for airflow", "Opened when the run mode is turned on (from Off). <b>Open shades</b> on the Overview opens them any time.",
-      SROW("Shades and positions", "100 % = fully open.", this._shadeRows("open_shades", 100), this._err("open_shades"), true)
-      + SROW("Open them when the run mode is turned on", "", this._seg("open_when", ch.open_when, LABEL.open_when)))
-    + this._card("Close after the fan stops", "After the fan-stop delay (Safety tab). <b>Close shades</b> on the Overview closes them any time.",
-      SROW("Shades and positions", "0 % closes the shade; a higher one moves it there.", this._shadeRows("close_shades", 0), this._err("close_shades"), true)
-      + SROW("After the fan stops", "Ask first: a notification with a button, to the targets on the Notifications tab.", this._seg("close_when", ch.close_when, LABEL.close_when))
-      + (this._val("close_when") === "ask" ? SROW("Wait for an answer for", "", this._num("ask_timeout", { min: 1, max: 120, unit: "min" }), this._err("ask_timeout")) : ""));
-  }
-
-  _renderAlarm() {
+  // ---- Starting: what's checked and done when the fan or the run mode starts
+  _renderStarting() {
     const ch = this._state.choices, m = this._val("disarm_method");
+    const guard = this._val("guard_alarm_entity");
     const stored = this._val("alarm_code") === KEEP_CODE;
     let method = "";
     if (m === "house_modes") method = SROW("House mode to set", "Calls house_modes.set_house_mode.", this._text("disarm_mode", "Disarmed"), this._err("disarm_mode"))
@@ -512,33 +501,106 @@ class AirscapePanel extends HTMLElement {
       + SROW("Code", stored ? "A code is stored. Type a new one to change it." : "Stored in Home Assistant's config entry; never shown again.",
         `<div class="row-btns"><input type="password" data-k="alarm_code" data-type="code" value="${stored ? "" : esc(this._val("alarm_code") || "")}" placeholder="${stored ? "••••" : ""}" autocomplete="new-password">${stored ? `<button class="btn small" data-act="clear-code">Clear</button>` : ""}</div>`, this._err("alarm_code"));
     if (m === "script") method = SROW("Script", "", this._combo("disarm_script", { domains: ["script"], placeholder: "Pick a script…" }), this._err("disarm_script"));
-    return this._card("When the run mode is turned on", "Windows have to open, so the alarm has to allow it. Nothing is done unless you choose a way here.",
-      SROW("Disarm with", "", this._select("disarm_method", ch.disarm_methods, LABEL.disarm_methods, true)) + method)
-    + this._card("Bypass switches", "Turned on, and turned back on (with a notification) if something turns them off. The integration never turns them off: your own automations do.",
+    const opens = (this._val("open_shades") || []).length;
+    return this._card("Start checks", "A start from Home Assistant (the fan, the speed, Sleep and Wake, this page) is refused when these say no. A start at the wall with every window closed is stopped by the window stop.",
+      SROW("Refuse when every window is closed", "Windows are set on the Stopping tab.", this._bool("guard_windows", "Windows check"))
+      + SROW("Refuse unless this alarm panel…", "Optional.", this._combo("guard_alarm_entity", { domains: ["alarm_control_panel"], placeholder: "Pick an alarm panel…" }), this._err("guard_alarm_entity"))
+      + (guard ? SROW("…is in one of these states", `Now: <b>${esc(this._hass?.states?.[guard]?.state ?? "?")}</b>`,
+        `<div class="checks">${ch.alarm_states.map((s) => `<label class="check"><input type="checkbox" data-multi="guard_alarm_states" value="${s}" ${(this._val("guard_alarm_states") || []).includes(s) ? "checked" : ""}> ${esc(LABEL.alarm_states[s])}</label>`).join("")}</div>`, this._err("guard_alarm_states")) : ""),
+      `windows ${this._val("guard_windows") ? "on" : "off"}${guard ? " · alarm" : ""}`)
+    + this._card("Open shades", "Opened when the run mode is turned on (from Off). <b>Open shades</b> on the Overview opens them any time.",
+      SROW("Shades and positions", "100 % = fully open.", this._shadeRows("open_shades", 100), this._err("open_shades"), true)
+      + SROW("Open them when the run mode is turned on", "", this._seg("open_when", ch.open_when, LABEL.open_when)),
+      `${opens} shade(s) · ${esc(LABEL.open_when[this._val("open_when")] || "")}`)
+    + this._card("Disarm", "When the run mode is turned on. Windows have to open, so the alarm has to allow it. Nothing is done unless you choose a way here.",
+      SROW("Disarm with", "", this._select("disarm_method", ch.disarm_methods, LABEL.disarm_methods, true)) + method,
+      esc(LABEL.disarm_methods[m] || ""))
+    + this._card("Bypass switches", "Turned on, and turned back on (with a notification, Notifications tab) if something turns them off. Airscape never turns them off: your own automations do.",
       SROW("Keep on while the run mode isn't Off", "", this._combo("bypass_run_mode", { domains: ["input_boolean", "switch"], multi: true }), this._err("bypass_run_mode"))
-      + SROW("Keep on while the run mode isn't Off or the fan runs", "", this._combo("bypass_fan", { domains: ["input_boolean", "switch"], multi: true }), this._err("bypass_fan")));
+      + SROW("Keep on while the run mode isn't Off or the fan runs", "", this._combo("bypass_fan", { domains: ["input_boolean", "switch"], multi: true }), this._err("bypass_fan")),
+      `${(this._val("bypass_run_mode") || []).length + (this._val("bypass_fan") || []).length} switch(es)`)
+    + this._event("run_mode_on", "After the shades, disarm and bypass steps above.")
+    + this._event("fan_started", "Whoever started it: the wall control, Home Assistant, Sleep or Wake.")
+    + this._event("start_blocked", "A start check refused a start.");
   }
 
+  // ---- Stopping: what stops the fan, and what happens after
+  _renderStopping() {
+    const ch = this._state.choices;
+    const closes = (this._val("close_shades") || []).length;
+    const wins = (this._val("windows_entities") || []).length + (this._val("windows_label") ? 1 : 0);
+    return this._card("Window stop", "A whole house fan pulls air in through open windows; with every window shut it can pull air down a chimney or a gas appliance's flue. Unavailable sensors are skipped.",
+      SROW("Windows (label)", "Every binary sensor and cover with this label.", this._combo("windows_label", { kind: "label", placeholder: "Pick a label…" }), this._err("windows_label"))
+      + SROW("Windows (entities)", "And/or these.", this._combo("windows_entities", { domains: ["binary_sensor", "cover"], multi: true }), this._err("windows_entities"))
+      + SROW("Stop when every window has been closed for", "", this._num("windows_delay", { min: 0, max: 600, unit: "s" }), this._err("windows_delay"))
+      + SROW("Also set the run mode to Off right away", "Otherwise it goes Off after the fan-stop delay below.", this._bool("windows_run_mode_off", "Run mode Off")),
+      wins ? `${this._val("windows_label") ? `label ${esc(this._name("label", this._val("windows_label")))}` : ""}${this._val("windows_label") && (this._val("windows_entities") || []).length ? " + " : ""}${(this._val("windows_entities") || []).length ? `${(this._val("windows_entities") || []).length} sensor(s)` : ""} · ${esc(this._val("windows_delay") ?? 0)} s` : `<span class="warntxt">no windows set</span>`)
+    + this._card("Too-warm stop", `Uses the indoor and outdoor temperatures (Run Mode tab). Acts when it becomes too warm while the fan runs.`,
+      SROW("Outside warmer than inside by more than", "0: as soon as outside is warmer.", this._num("too_warm_margin", { min: -10, max: 30, step: 0.5, unit: "°" }), this._err("too_warm_margin"))
+      + SROW("For", "How long it must stay too warm. 0: at once (one reading).", this._num("too_warm_delay", { min: 0, max: 120, unit: "min" }), this._err("too_warm_delay"))
+      + SROW("Also set the run mode to Off", "", this._bool("too_warm_run_mode_off", "Run mode Off")),
+      `+${esc(this._val("too_warm_margin") ?? 0)}° for ${esc(this._val("too_warm_delay") ?? 0)} min`)
+    + this._card("After the fan stops", "Whatever stopped it: the wall control, the timer, a safety stop.",
+      SROW("When the fan has been off for", "", this._num("fan_stop_delay", { min: 0, max: 3600, unit: "s" }), this._err("fan_stop_delay"))
+      + SROW("…set the run mode to Off", "The close-shades step below runs then too.", this._bool("fan_stop_run_mode_off", "Run mode Off")),
+      `${esc(this._val("fan_stop_delay") ?? 0)} s${this._val("fan_stop_run_mode_off") ? " · run mode Off" : ""}`)
+    + this._card("Close shades", "After the fan-stop delay. <b>Close shades</b> on the Overview closes them any time.",
+      SROW("Shades and positions", "0 % closes the shade; a higher one moves it there.", this._shadeRows("close_shades", 0), this._err("close_shades"), true)
+      + SROW("After the fan stops", "Ask first: a notification with a button, to the targets on the Notifications tab.", this._seg("close_when", ch.close_when, LABEL.close_when))
+      + (this._val("close_when") === "ask" ? SROW("Wait for an answer for", "", this._num("ask_timeout", { min: 1, max: 120, unit: "min" }), this._err("ask_timeout")) : ""),
+      `${closes} shade(s) · ${esc(LABEL.close_when[this._val("close_when")] || "")}`)
+    + this._event("safety_stop", "The window or too-warm stop turned the fan off.")
+    + this._event("fan_stopped", "After the fan-stop delay, whatever stopped it.")
+    + this._event("run_mode_off", "The run mode was set to Off: by you, a stop, or the fan-stop delay.");
+  }
+
+  // ---- Notifications
+  _alertCard(a, intro, ask = false) {
+    const al = this._state.choices.alerts[a] || {};
+    const key = al.key;
+    const mode = key ? this._modeOf(this._val(key)) : "once";
+    const modes = al.repeat ? this._state.choices.notify_modes : ["off", "once"];
+    const t = { safety: "safety", blocked: "blocked", cooling: "cooling", fan_started: "fan_started", fan_stopped: "fan_stopped", run_mode_on: "run_mode_on", run_mode_off: "run_mode_off" }[a];
+    let rows = key ? SROW("Send", al.repeat ? "Repeat: again every few minutes, until it no longer applies or someone taps <b>Acknowledge</b>." : "", this._seg(key, modes, LABEL.notify_modes), this._err(key)) : "";
+    if (mode === "repeat") rows += SROW("Every", "", this._num(`notify_${a}_every`, { min: 1, max: 1440, unit: "min" }), this._err(`notify_${a}_every`))
+      + SROW("At most", "Times, the first included.", this._num(`notify_${a}_max`, { min: 1, max: 100 }), this._err(`notify_${a}_max`))
+      + SROW("Send a message when it clears", { safety: "When the fan runs again.", blocked: "When the fan can start (or starts).", cooling: "When it's no longer cooler outside." }[a] || "", this._bool(`notify_${a}_cleared`, "Cleared message"));
+    let strings = "";
+    if (ask) strings = SROW("Title", "", this._text("text_ask_title")) + SROW("Message", "", this._text("text_ask")) + SROW("Button", "", this._text("text_ask_button"));
+    else if (a === "bypass" || a === "bypass_fan") strings = SROW("Turned on: title", "Shared by both bypass lists.", this._text("text_bypass_on_title")) + SROW("Turned on: message", "", this._text("text_bypass_on"))
+      + SROW("Restored: title", "", this._text("text_bypass_restored_title")) + SROW("Restored: message", "", this._text("text_bypass_restored"));
+    else if (t) {
+      strings = SROW("Title", "", this._text(`text_${t}_title`), this._err(`text_${t}_title`)) + SROW("Message", "", this._text(`text_${t}`), this._err(`text_${t}`));
+      if (mode === "repeat" && this._val(`notify_${a}_cleared`)) strings += SROW("Cleared message", "", this._text(`text_${t}_cleared`));
+    }
+    const off = key && mode === "off";
+    return this._card(ask ? "Close shades question" : LABEL.alerts[a], intro,
+      rows + (off ? "" : this._subh("Notification Strings") + strings),
+      ask ? esc(LABEL.close_when[this._val("close_when")] || "") : `<span class="badge ${mode === "off" ? "" : "on"}">${esc(LABEL.notify_modes[mode])}</span>`);
+  }
+  _modeOf(v) { return v === true ? "once" : v === false || v == null || v === "" ? "off" : v; }
+
   _renderNotify() {
-    return this._card("Where and which", "",
+    const n = (this._val("notify_targets") || []).length;
+    return this._card("Targets", "Where every Airscape notification goes. In the strings, <code>{reason}</code>, <code>{run_mode}</code>, <code>{entity}</code>, <code>{speed}</code>, <code>{indoor}</code> and <code>{outdoor}</code> are filled in; an emptied string goes back to its default.",
       SROW("Send to", "Notify actions, e.g. notify.parent_phones.", this._combo("notify_targets", { kind: "notify", multi: true, placeholder: "notify.…" }), this._err("notify_targets"))
-      + SROW("Safety stops", "", this._bool("notify_safety", "Safety stops"))
-      + SROW("Bypass turned on or restored: run-mode switches", "The switches kept on while the run mode isn't Off.", this._bool("notify_bypass", "Bypass"))
-      + SROW("Bypass turned on or restored: run-mode-or-fan switches", "The switches kept on while the run mode isn't Off or the fan runs.", this._bool("notify_bypass_fan", "Bypass (fan)"))
-      + SROW("Starts refused", "", this._bool("notify_blocked", "Starts refused")))
-    + this._card("Texts", "<code>{reason}</code>, <code>{run_mode}</code> and <code>{entity}</code> are filled in. Empty: back to the default.",
-      TEXTS.map(([t, m, label]) => SROW(label, "",
-        `<div class="pair"><input data-k="${t}" data-type="text" value="${esc(this._val(t) || "")}" placeholder="Title"><input data-k="${m}" data-type="text" value="${esc(this._val(m) || "")}" placeholder="Message"></div>`,
-        this._err(t) || this._err(m))).join("")
-      + SROW("Close shades question: button", "", this._text("text_ask_button", "Close shades"), this._err("text_ask_button")));
+      + SROW("Acknowledge button", "On repeating alerts.", this._text("text_ack_button", "Acknowledge"))
+      + `<div class="fold-intro muted">For richer alerts (camera snapshots, critical alerts, Android channels), make a Smart Repeating Alerts automation with an event trigger on <code>airscape_event</code> and the <code>type</code> you want.</div>`,
+      n ? `${n} target(s)` : `<span class="warntxt">none: nothing is sent</span>`)
+    + this._alertCard("safety", "The window or too-warm stop turned the fan off.")
+    + this._alertCard("blocked", "A start check refused a start.")
+    + this._alertCard("cooling", "It became cooler outside than inside (Run Mode tab).")
+    + this._alertCard("bypass", "A bypass switch kept on while the run mode isn't Off was turned on, or turned back on.")
+    + this._alertCard("bypass_fan", "A bypass switch kept on while the run mode isn't Off or the fan runs was turned on, or turned back on.")
+    + this._alertCard("close", "After the fan stops, when Close shades is set to Ask first (Stopping tab).", true)
+    + this._alertCard("fan_started", "")
+    + this._alertCard("fan_stopped", "After the fan-stop delay.")
+    + this._alertCard("run_mode_on", "")
+    + this._alertCard("run_mode_off", "");
   }
 
   _renderSettings() {
     const st = this._state;
-    const imp = (key, label, domains) => SROW(label, "", `<div class="combo" data-combo="imp:${key}">${this._import[key] ? `<div class="chips"><span class="chip">${esc(this._name("entity", this._import[key]))}<button data-act="imp-x" data-v="${key}">✕</button></span></div>` : `<input class="combo-in" data-q="imp:${key}" value="${esc(this._q[`imp:${key}`] || "")}" placeholder="Pick an entity…" autocomplete="off">`}<div class="combo-list" data-list="imp:${key}"></div></div>`);
-    this._comboDefs ||= {};
-    this._comboDefs["imp:run_mode"] = { domains: ["input_select", "select"] };
-    for (const k of st.choices.speed_presets) this._comboDefs[`imp:${k}`] = { domains: ["input_number", "number"] };
     return this._card("Fan", `${esc(st.title)} at <code>${esc(st.host)}</code>, model ${esc(st.fan.model || "?")}, firmware ${esc(st.fan.softver || "?")}. To change its address: Settings → Devices & services → Airscape (Ltek) → the fan's menu (three dots) → Reconfigure.`,
       SROW("Minimum speed", "Used when the fan is turned on without a speed, and the lowest Slow Down goes.", this._num("minimum_speed", { min: 1, max: 10 }), this._err("minimum_speed"))
       + SROW("Poll interval", "How often the fan is read. Use 30 s or more if your fan is slow to answer.", this._num("scan_interval", { min: 5, max: 3600, unit: "s" }), this._err("scan_interval"))
@@ -546,9 +608,6 @@ class AirscapePanel extends HTMLElement {
       + SROW("Wait for the doors to open for at most", "Starting from off, the fan reports speed 0 until its doors are open.", this._num("door_timeout", { min: 10, max: 600, unit: "s" }), this._err("door_timeout"))
       + SROW("Unavailable after this many failed polls in a row", "Until then the last state is kept.", this._num("failures_before_unavailable", { min: 1, max: 20 }), this._err("failures_before_unavailable"))
       + SROW("Show in the sidebar", "This page is always under the integration's Configure.", this._bool("sidebar", "Sidebar")))
-    + this._card("Copy values from other entities", "Copies the current value of entities you pick (e.g. old input_select / input_number helpers) into the run mode and presets, once.",
-      imp("run_mode", "Run mode from") + st.choices.speed_presets.map((k) => imp(k, `${LABEL.presets[k.replace("_speed", "")]} from`)).join("")
-      + `<div class="srow"><div></div><div class="sctl"><button class="btn accent" data-act="imp-go" ${Object.values(this._import).some(Boolean) ? "" : "disabled"}>Copy now</button></div></div>`)
     + this._renderPorting();
   }
 
@@ -605,7 +664,6 @@ class AirscapePanel extends HTMLElement {
     const opt = e.target.closest(".opt[data-pick]");
     if (opt) {
       const path = opt.dataset.k, v = opt.dataset.pick;
-      if (path.startsWith("imp:")) { this._import[path.slice(4)] = v; this._q[path] = ""; this._open = null; this._render(); return; }
       const d = this._comboDefs?.[path] || {};
       this._q[path] = "";
       if (d.multi) { this._set(path, [...(this._val(path) || []), v], true); this._open = path; setTimeout(() => this._root.querySelector(`[data-q="${CSS.escape(path)}"]`)?.focus(), 0); }
@@ -646,23 +704,11 @@ class AirscapePanel extends HTMLElement {
     if (act === "run-mode") { this._cmd("run_mode", v); return; }
     if (act === "speed") { this._cmd("speed", Number(v)); return; }
     if (act === "cmd") { this._cmd(v); return; }
-    if (act === "imp-x") { delete this._import[v]; this._render(); return; }
-    if (act === "imp-go") { this._doImport(); return; }
     if (act === "port-export") { this._portExport(); return; }
     if (act === "port-paste") { this._port = { ...(this._port || {}), paste: !this._port?.paste }; this._render(); return; }
     if (act === "port-check") { this._portCheck(false); return; }
     if (act === "port-apply") { this._portCheck(true); return; }
     if (act === "port-cancel") { this._port = null; this._render(); return; }
-  }
-
-  async _doImport() {
-    try {
-      const res = await this._ws({ type: `${DOMAIN}/admin/import`, entry_id: this._entryId, sources: this._import });
-      const errs = Object.entries(res.errors || {}).map(([k, m]) => `${k}: ${m}`);
-      this._msg = errs.length ? { err: true, text: `Copied ${res.copied.length}. ${errs.join("; ")}` } : { text: `Copied ${res.copied.length} value(s).` };
-      if (!errs.length) this._import = {};
-    } catch (err) { this._msg = { err: true, text: err?.message || String(err) }; }
-    await this._reload();
   }
 
   _read(t) {
@@ -845,6 +891,10 @@ const STYLE = `
   .cfold.shut { padding-bottom: 4px; }
   .foldbar { text-align: right; margin: 0 4px 8px; font-size: 13px; color: var(--secondary-text-color); }
   .linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--primary-color); cursor: pointer; }
+  .subh { margin: 14px 16px 2px; padding-top: 10px; border-top: 1px solid var(--divider-color); font-size: 13px; font-weight: 600;
+    letter-spacing: .04em; text-transform: uppercase; color: var(--primary-color); }
+  .rowsbox > .subh:first-child { border-top: 0; margin-top: 4px; }
+  .rowsbox > .subh + .srow, .rowsbox > .subh + .fold-intro + .srow { border-top: 0; }
   .foot { display: flex; gap: 16px; align-items: center; justify-content: center; margin: 24px 0 8px; font-size: 13px; }
   .foot a { text-decoration: none; }
   .ver { color: var(--secondary-text-color); }

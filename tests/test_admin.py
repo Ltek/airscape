@@ -132,20 +132,6 @@ async def test_commands(hass, setup, fan_http: FakeFan, hass_ws_client) -> None:
     assert not res["success"] and "fan is off" in res["error"]["message"]
 
 
-async def test_import_from_helpers(hass, setup, hass_ws_client) -> None:
-    hass.states.async_set("input_select.old", "No Fan")
-    hass.states.async_set("input_number.old_high", "9.0")
-    res = await _ws(hass_ws_client, hass, {
-        "type": "airscape/admin/import", "entry_id": setup.entry_id,
-        "sources": {"run_mode": "input_select.old", "high_speed": "input_number.old_high",
-                    "low_speed": "input_number.missing"},
-    })
-    assert res["result"]["copied"] == ["run_mode", "high_speed"]
-    assert "low_speed" in res["result"]["errors"]
-    assert hass.states.get(RUN_MODE).state == "No Fan"
-    assert hass.states.get("number.airscape_3400_whf_high_speed").state == "9.0"
-
-
 async def test_not_for_non_admins(hass: HomeAssistant, setup, hass_ws_client, hass_read_only_access_token) -> None:
     client = await hass_ws_client(hass, hass_read_only_access_token)
     await client.send_json_auto_id({"type": "airscape/admin/state"})

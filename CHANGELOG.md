@@ -1,5 +1,25 @@
 # Changelog
 
+## v2026.12.15.5
+
+The Airscape page, reorganized.
+
+- **Tabs**: Overview · Run Mode · Starting · Stopping · Notifications · Settings.
+  - **Overview** is status and controls only; the speed presets and safety-stop switches moved to Run Mode.
+  - **Run Mode** holds what is set once: speed presets, safety-stop switches, Sleep, Wake, Manual Start (was
+    "Starting by hand"), the indoor and outdoor temperatures and Cooling available.
+  - **Starting** and **Stopping** replace Safety, Shades and Alarm & Bypass, and hold each event's actions next to
+    the steps that run with it. Old links to a tab open its new place.
+- **Your actions** for each event (no more "Extra:"): actions you write, **a script you pick**, or **an automation
+  you pick** (optionally skipping its conditions), with the event's values as variables.
+- **Notifications**: each alert is Off, Once or **Repeat**. Safety stop, start refused and cooling available can
+  repeat every N minutes, at most M times, until the alert no longer applies (the fan runs again, a start would be
+  allowed, it's no longer cooler) or someone taps **Acknowledge**; an optional message when it clears. New alerts:
+  cooling available, fan started, fan stopped, run mode on and off (all off to begin with). "Where and which" is now
+  **Targets**; each alert's texts are under **Notification Strings**. Settings saved as true / false still work.
+- **Removed**: Copy values from other entities, and the old option pages (Configure opens the Airscape page;
+  Reconfigure still changes the fan's address).
+
 ## v2026.12.14.4
 
 - **Wake at dawn or sunrise**, with minutes before or after (e.g. 30 minutes before sunrise), as well as at a time.

@@ -30,7 +30,8 @@ Using [quielb/hass-airscape](https://github.com/quielb/hass-airscape)? See
 - 🪟 **Shades** — the shades to open for airflow and to close afterwards, each with its position, or ask first
 - 🔐 **Alarm and bypass** — disarm when the run mode is turned on (House Modes, an alarm panel or a script), and keep your bypass switches on
 - 🔔 **Notifications** — safety stops, refused starts and bypass, with texts you set
-- ⚙️ **Extra actions and events** — your own actions for each event, and an `airscape_event` for automations
+- ⚙️ **Your actions and events** — for each event, actions you write, a script or an automation, and an `airscape_event` for automations
+- 🔁 **Repeating alerts** — safety stops, refused starts and cooling available can repeat until they no longer apply or someone taps Acknowledge
 - 📋 **Activity** — the integration's own log, the last stop and its reason, and the program running now
 
 ---
@@ -64,10 +65,10 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
    areas, hidden or disabled.
 2. **Install** Airscape (Ltek) (see [Installation](#installation)), restart, and add the fan with its IP address.
    The old entity IDs come back, and a `number.<fan>_fan_speed` you had is restored too.
-3. **Bring your helpers over:** Configure → **Copy values from other entities** copies your run-mode
-   `input_select` and speed `input_number` helpers into the new run mode and presets, once. Point your automations
-   and cards at the new entities, then delete the helpers.
-4. **Move your automations in:** set the program, safety, shades, alarm and notification pages, then turn off the
+3. **Bring your settings over:** on the Airscape page, Settings → **Export and import** takes a settings file
+   (see [Settings](#-settings)), or set the tabs by hand. Point your automations and cards at the new run-mode and
+   preset entities, then delete your old helpers.
+4. **Move your automations in:** set the Run Mode, Starting, Stopping and Notifications tabs, then turn off the
    automations that did the same.
 
 ---
@@ -86,7 +87,7 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 | **Indoor / Outdoor** | A temperature combined from the sensors you choose. |
 | **Cooling available** | Outside is cooler than inside by your margin. |
 | **Bypass switch** | An `input_boolean` or switch your alarm uses to skip window zones; kept on while the fan may run. |
-| **Extra actions** | Your own actions, run on an event after the integration's own steps. |
+| **Your actions** | Actions you write, a script or an automation, run on an event after the integration's own steps. |
 
 ---
 
@@ -108,8 +109,9 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 | **Shades** | Open and close lists, each shade with its position; open always, only after sunset, or never |
 | **Alarm** | Disarm through House Modes, an alarm panel (with code) or a script; skipped when already disarmed |
 | **Bypass** | Switches kept on while the run mode isn't Off (or the fan runs), turned back on if something turns them off |
-| **Notifications** | Targets you choose; which ones are sent; every text, with `{reason}`, `{run_mode}`, `{entity}` |
-| **Extra actions** | One action list per event, with the event's values as variables |
+| **Notifications** | Targets you choose; each alert off, once or repeating; every string, with `{reason}`, `{run_mode}`, `{entity}`, `{speed}`, `{indoor}`, `{outdoor}` |
+| **Your actions** | Per event: actions you write, a script, or an automation, with the event's values as variables |
+| **Repeating alerts** | Safety stop, start refused, cooling available: off, once, or every N minutes up to M times until it no longer applies or is acknowledged; an optional cleared message |
 | **Activity** | The last 50 things it did; Last stop with its reason; the program and its next step |
 | **Export and import** | Every setting and the presets in one YAML file; an import shows its changes before saving |
 | **Diagnostics** | One download with the fan's status and the integration's state; addresses and the alarm code removed |
@@ -193,149 +195,157 @@ The run mode, presets, switches and house values keep working while the fan can'
 
 Everything is set up on one admin page: **Airscape** in the sidebar, or Settings → Devices & services →
 Airscape (Ltek) → **Configure**. Admins only. Change what you need on a tab and press **Save**; a setting applies at
-once, and a program that is running carries on. On the setting tabs every section folds (all start folded, with a summary); *Expand all* opens a whole tab. On the Overview the fan and house always show, and the History Log folds. To change the fan's address, use **Reconfigure** on the integration.
+once, and a program that is running carries on. On the setting tabs every section folds (all start folded, with a
+summary); *Expand all* opens a whole tab. To change the fan's address, use **Reconfigure** on the integration.
 
 | Tab | What's on it |
 |---|---|
-| **Overview** | The fan's state, run mode, speed, presets, safety switches, Open / Close shades, Add an hour, the house temperatures and windows, the program, the last stop and the History Log, live |
-| **Actions** | Sleep: what starts it and after how long, the Multi Speed steps. Wake: at a time, at dawn or at sunrise (with minutes before or after), and its steps. What a start while Off does. The extra actions for each event, each in its own section |
-| **Safety** | Windows, delays, too warm, what happens after the fan stops, the start checks |
-| **Temperatures** | Indoor and outdoor sensors and how to combine each; when cooling is available |
-| **Shades** | Shades to open and to close, each with its position, and when |
-| **Alarm & Bypass** | How to disarm; bypass switches to keep on |
-| **Notifications** | Where they go, which are sent, and every text |
-| **Settings** | The fan's connection, the sidebar, copying values from old helpers, and **export and import** of every setting |
+| **Overview** | Status and controls only: the fan, run mode, speed, Open / Close shades, Add an hour, the house temperatures and windows, and the History Log (folded) |
+| **Run Mode** | Set once, rarely changed: the speed presets and safety-stop switches (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start, the indoor and outdoor sensors, Cooling available and its actions |
+| **Starting** | Start checks, Open shades, Disarm, Bypass switches, and the actions for Run mode turned on, Fan started and Start refused |
+| **Stopping** | The window and too-warm stops, After the fan stops, Close shades, and the actions for Safety stop, Fan stopped and Run mode turned off |
+| **Notifications** | Targets; then each alert (off, once or repeating) with its Notification Strings |
+| **Settings** | The fan's connection, the sidebar, and **export and import** of every setting |
 
-The same settings are also in the integration's options flow, grouped as below.
-
-| Page | What it sets |
-|---|---|
-| **Fan settings** | Minimum speed, poll interval, highest speed, door wait, failed polls before unavailable |
-| **Temperatures** | Indoor and outdoor sensors and how to combine each; when cooling is available |
-| **Actions** | What starts the sleep program and after how long; Multi Speed and wake steps; wake at a time, dawn or sunrise; what a start while Off does |
-| **Safety stops and start checks** | Windows, delays, too warm, what happens after the fan stops, the start checks |
-| **Shades** | Shades to open and to close, each with its position, and when |
-| **Alarm and bypass** | How to disarm; bypass switches to keep on |
-| **Notifications** | Where they go, which are sent, and every text |
-| **Extra actions** | Your own actions for each event (on the page they're on the Actions tab) |
-| **Copy values from other entities** | Copies other entities' current values (e.g. old helpers) into the run mode and presets, once |
+Each event's **Your actions** runs one of: actions you write (YAML, as in a script), a script you pick, or an
+automation you pick (optionally skipping its conditions). A script or automation gets the event's values as
+variables (`type`, `run_mode`, `previous`, `reason`, `speed`, `indoor`, `outdoor`).
 
 <details>
 <summary><strong>All settings with their defaults</strong></summary>
 
-Every setting, by page, with its default. A field left empty is off or unused. In a notification text,
-`{reason}`, `{run_mode}` and `{entity}` are filled in.
+Every setting by its name in an exported file, with its default (— = empty or off). A file you import only needs the settings it changes.
 
-**Fan settings**
-
-| Setting | Default |
-|---|---|
-| Minimum speed | 1 |
-| Poll interval | 5 s |
-| Highest speed | 0 (from the model) |
-| Wait for the doors to open for at most | 90 s |
-| Unavailable after this many failed polls in a row | 3 |
-
-**Temperatures**
+**Run Mode**
 
 | Setting | Default |
 |---|---|
-| Indoor sensors | — |
-| Indoor: combine by | Average |
-| Outdoor sensors | — |
-| Outdoor: combine by | Average |
-| Cooling available: outside cooler by at least | 2.0 |
-| Cooling available: outside at or below | — |
+| `program_entity` | — |
+| `program_state` | — |
+| `program_delay` | 30 |
+| `program_if_already` | false |
+| `multi_steps` | speed: low, after: 0; speed: medium, after: 15; speed: high, after: 30 |
+| `constant_only_if_off` | true |
+| `wake_when` | time |
+| `wake_time` | — |
+| `wake_offset` | 0 |
+| `wake_multi_steps` | speed: medium, after: 0; speed: low, after: 30 |
+| `wake_constant` | low |
+| `wake_only_if_running` | true |
+| `manual_start` | constant |
+| `indoor_sensors` | — |
+| `indoor_rule` | average |
+| `outdoor_sensors` | — |
+| `outdoor_rule` | average |
+| `cooling_margin` | 2.0 |
+| `cooling_max_outdoor` | — |
 
-**Actions (Multi Speed, Constant, Wake)**
-
-| Setting | Default |
-|---|---|
-| Start when this entity… | — |
-| …has this state | — |
-| …for | 30 min |
-| Also start when the run mode is turned on while that state already holds | off |
-| Multi Speed steps | Low speed +0 min · Medium speed +15 min · High speed +30 min |
-| Constant: only set the speed if the fan is off | on |
-| Wake at | A time |
-| Wake time (when Wake at is A time) | — |
-| Wake: minutes before (−) or after (+) | 0 min |
-| Wake steps (Multi Speed) | Medium speed +0 min · Low speed +30 min |
-| Wake speed (Constant) | Low speed |
-| When the fan is started while the run mode is Off | Set the run mode to Constant |
-| Wake: only wind down a fan that is running | on |
-
-**Safety stops and start checks**
+**Starting**
 
 | Setting | Default |
 |---|---|
-| Windows (label) | — |
-| Windows (entities) | — |
-| Stop when every window has been closed for | 3 s |
-| Windows: also set the run mode to Off right away | off |
-| Too warm: outside warmer than inside by more than | 0.0 |
-| Too warm: for | 5 min |
-| Too warm: also set the run mode to Off | on |
-| When the fan has been off for | 30 s |
-| …set the run mode to Off | on |
-| Refuse to start the fan when every window is closed | on |
-| Refuse to start unless this alarm panel… | — |
-| …is in one of these states | Disarmed |
+| `guard_windows` | true |
+| `guard_alarm_entity` | — |
+| `guard_alarm_states` | disarmed |
+| `open_shades` | — |
+| `open_when` | always |
+| `disarm_method` | none |
+| `disarm_mode` | Disarmed |
+| `disarm_skip_entity` | — |
+| `alarm_panel` | — |
+| `alarm_code` | — |
+| `disarm_script` | — |
+| `bypass_run_mode` | — |
+| `bypass_fan` | — |
 
-**Shades**
-
-| Setting | Default |
-|---|---|
-| Shades to open (and position) | — |
-| Open them when the run mode is turned on | Always |
-| Shades to close (and position) | — |
-| After the fan stops | Ask first |
-| Wait for an answer for | 5 min |
-
-**Alarm and bypass**
+**Stopping**
 
 | Setting | Default |
 |---|---|
-| When the run mode is turned on, disarm with | Nothing |
-| House mode to set | Disarmed |
-| Skip if this entity already has that state | — |
-| Alarm panel | — |
-| Alarm code | — |
-| Script | — |
-| Keep on while the run mode isn't Off | — |
-| Keep on while the run mode isn't Off or the fan runs | — |
+| `windows_label` | — |
+| `windows_entities` | — |
+| `windows_delay` | 3 |
+| `windows_run_mode_off` | false |
+| `too_warm_margin` | 0.0 |
+| `too_warm_delay` | 5 |
+| `too_warm_run_mode_off` | true |
+| `fan_stop_delay` | 30 |
+| `fan_stop_run_mode_off` | true |
+| `close_shades` | — |
+| `close_when` | ask |
+| `ask_timeout` | 5 |
 
 **Notifications**
 
 | Setting | Default |
 |---|---|
-| Send notifications to | — |
-| Notify on a safety stop | on |
-| Notify when a bypass switch is turned on or restored | on |
-| Notify when a start is refused | on |
-| Safety stop: title | Airscape turned off |
-| Safety stop: message | Reason: {reason} |
-| Start refused: title | Airscape start blocked |
-| Start refused: message | {reason} |
-| Bypass turned on: title | Airscape - bypass on |
-| Bypass turned on: message | {entity} turned on - run mode {run_mode} |
-| Bypass restored: title | Airscape - bypass restored |
-| Bypass restored: message | {entity} was turned off while run mode is {run_mode}. Turned back on. |
-| Close shades question: title | Airscape off - close the shades? |
-| Close shades question: message | The fan has stopped ({reason}). |
-| Close shades question: button | Close shades |
+| `notify_targets` | — |
+| `notify_safety` | once |
+| `notify_blocked` | once |
+| `notify_cooling` | off |
+| `notify_bypass` | once |
+| `notify_bypass_fan` | once |
+| `notify_fan_started` | off |
+| `notify_fan_stopped` | off |
+| `notify_run_mode_on` | off |
+| `notify_run_mode_off` | off |
+| `notify_safety_every` | 10 |
+| `notify_safety_max` | 6 |
+| `notify_safety_cleared` | false |
+| `notify_blocked_every` | 10 |
+| `notify_blocked_max` | 6 |
+| `notify_blocked_cleared` | false |
+| `notify_cooling_every` | 10 |
+| `notify_cooling_max` | 6 |
+| `notify_cooling_cleared` | false |
+| `text_safety_title` | Airscape turned off |
+| `text_safety` | Reason: {reason} |
+| `text_safety_cleared` | Airscape is running again. |
+| `text_blocked_title` | Airscape start blocked |
+| `text_blocked` | {reason} |
+| `text_blocked_cleared` | Airscape can start now. |
+| `text_cooling_title` | Airscape - cool outside |
+| `text_cooling` | Outside {outdoor}°, inside {indoor}°. Turn on the fan? |
+| `text_cooling_cleared` | It's no longer cooler outside. |
+| `text_bypass_on_title` | Airscape - bypass on |
+| `text_bypass_on` | {entity} turned on - run mode {run_mode} |
+| `text_bypass_restored_title` | Airscape - bypass restored |
+| `text_bypass_restored` | {entity} was turned off while run mode is {run_mode}. Turned back on. |
+| `text_fan_started_title` | Airscape on |
+| `text_fan_started` | The fan started at speed {speed}. |
+| `text_fan_stopped_title` | Airscape off |
+| `text_fan_stopped` | The fan stopped: {reason}. |
+| `text_run_mode_on_title` | Airscape run mode {run_mode} |
+| `text_run_mode_on` | Run mode turned on: {run_mode}. |
+| `text_run_mode_off_title` | Airscape run mode Off |
+| `text_run_mode_off` | Run mode turned off ({reason}). |
+| `text_ask_title` | Airscape off - close the shades? |
+| `text_ask` | The fan has stopped ({reason}). |
+| `text_ask_button` | Close shades |
+| `text_ack_button` | Acknowledge |
 
-**Extra actions**
+**Your actions (Starting, Stopping, Run Mode)**
 
 | Setting | Default |
 |---|---|
-| Run mode turned on | none |
-| Run mode turned off | none |
-| Fan started | none |
-| Fan stopped (after the delay) | none |
-| Safety stop | none |
-| Cooling available | none |
-| Start refused | none |
+| `actions_<event>_how` | yaml (`yaml`, `script` or `automation`) |
+| `actions_<event>` | — (the actions, when how is yaml) |
+| `actions_<event>_script` | — |
+| `actions_<event>_automation` | — |
+| `actions_<event>_skip_conditions` | false |
+
+Events: `run_mode_on`, `run_mode_off`, `fan_started`, `fan_stopped`, `safety_stop`, `cooling_available`, `start_blocked`.
+
+**Settings**
+
+| Setting | Default |
+|---|---|
+| `minimum_speed` | 1 |
+| `scan_interval` | 5 |
+| `max_speed` | 0 |
+| `door_timeout` | 90 |
+| `failures_before_unavailable` | 3 |
+| `sidebar` | true |
 
 </details>
 
@@ -365,7 +375,7 @@ triggers:
       type: safety_stop
 ```
 
-The same values are variables in each event's extra actions (Actions tab).
+The same values are variables in each event's **Your actions** (Starting, Stopping and Run Mode tabs).
 
 ---
 
@@ -393,7 +403,7 @@ and the entities you chose, so a long notification wait in an automation can nev
 2. Find **Airscape (Ltek)** and click **Download**
 3. **Restart** Home Assistant
 4. **Settings → Devices & services → Add integration → Airscape (Ltek)**, and enter the fan's IP address
-5. **Configure** the pages you need (see [Settings](#-settings))
+5. Open **Airscape** in the sidebar and set the tabs you need (see [Settings](#-settings))
 
 Requires Home Assistant 2026.3 or newer.
 

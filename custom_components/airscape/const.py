@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 DOMAIN = "airscape"
-VERSION = "2026.12.14.4"
+VERSION = "2026.12.15.5"
 
 EVENT = "airscape_event"
 
@@ -116,7 +116,25 @@ CONF_NOTIFY_SAFETY = "notify_safety"
 CONF_NOTIFY_BYPASS = "notify_bypass"
 CONF_NOTIFY_BYPASS_FAN = "notify_bypass_fan"
 CONF_NOTIFY_BLOCKED = "notify_blocked"
-# Texts. Placeholders: {reason} {run_mode} {entity}
+
+# Alerts: one notification each, sent Off / Once / Repeat. Repeat: every N minutes, at most M times, until the alert
+# no longer applies or someone taps Acknowledge. key -> (option key, can repeat)
+NOTIFY_MODES = ["off", "once", "repeat"]
+ALERTS: dict[str, tuple[str, bool]] = {
+    "safety": (CONF_NOTIFY_SAFETY, True),
+    "blocked": (CONF_NOTIFY_BLOCKED, True),
+    "cooling": ("notify_cooling", True),
+    "bypass": (CONF_NOTIFY_BYPASS, False),
+    "bypass_fan": (CONF_NOTIFY_BYPASS_FAN, False),
+    "fan_started": ("notify_fan_started", False),
+    "fan_stopped": ("notify_fan_stopped", False),
+    "run_mode_on": ("notify_run_mode_on", False),
+    "run_mode_off": ("notify_run_mode_off", False),
+}
+REPEAT_ALERTS = [a for a, (_, rep) in ALERTS.items() if rep]
+ACK_ACTION = "AIRSCAPE_ACK_{}"  # .format(alert.upper())
+
+# Texts. Placeholders: {reason} {run_mode} {entity} {speed} {indoor} {outdoor}
 CONF_TEXT_SAFETY_TITLE = "text_safety_title"
 CONF_TEXT_SAFETY = "text_safety"
 CONF_TEXT_BLOCKED_TITLE = "text_blocked_title"
@@ -131,20 +149,32 @@ CONF_TEXT_ASK_BUTTON = "text_ask_button"
 TEXT_DEFAULTS = {
     CONF_TEXT_SAFETY_TITLE: "Airscape turned off",
     CONF_TEXT_SAFETY: "Reason: {reason}",
+    "text_safety_cleared": "Airscape is running again.",
     CONF_TEXT_BLOCKED_TITLE: "Airscape start blocked",
     CONF_TEXT_BLOCKED: "{reason}",
+    "text_blocked_cleared": "Airscape can start now.",
+    "text_cooling_title": "Airscape - cool outside",
+    "text_cooling": "Outside {outdoor}°, inside {indoor}°. Turn on the fan?",
+    "text_cooling_cleared": "It's no longer cooler outside.",
     CONF_TEXT_BYPASS_ON_TITLE: "Airscape - bypass on",
     CONF_TEXT_BYPASS_ON: "{entity} turned on - run mode {run_mode}",
     CONF_TEXT_BYPASS_RESTORED_TITLE: "Airscape - bypass restored",
     CONF_TEXT_BYPASS_RESTORED: (
         "{entity} was turned off while run mode is {run_mode}. Turned back on."
     ),
+    "text_fan_started_title": "Airscape on",
+    "text_fan_started": "The fan started at speed {speed}.",
+    "text_fan_stopped_title": "Airscape off",
+    "text_fan_stopped": "The fan stopped: {reason}.",
+    "text_run_mode_on_title": "Airscape run mode {run_mode}",
+    "text_run_mode_on": "Run mode turned on: {run_mode}.",
+    "text_run_mode_off_title": "Airscape run mode Off",
+    "text_run_mode_off": "Run mode turned off ({reason}).",
     CONF_TEXT_ASK_TITLE: "Airscape off - close the shades?",
     CONF_TEXT_ASK: "The fan has stopped ({reason}).",
     CONF_TEXT_ASK_BUTTON: "Close shades",
+    "text_ack_button": "Acknowledge",
 }
-
-# --- Action lists ---------------------------------------------------------------------------
 EVENT_TYPES = [
     "run_mode_on",
     "run_mode_off",
@@ -155,6 +185,9 @@ EVENT_TYPES = [
     "start_blocked",
 ]
 ACTION_PREFIX = "actions_"
+# How an event's own actions run: written here (YAML), a script, or an automation. Keys: actions_<event>_how,
+# actions_<event>_script, actions_<event>_automation, actions_<event>_skip_conditions
+ACTION_HOW = ["yaml", "script", "automation"]
 
 # --- Defaults -------------------------------------------------------------------------------
 DEFAULTS: dict[str, Any] = {
@@ -216,12 +249,24 @@ DEFAULTS: dict[str, Any] = {
     CONF_BYPASS_RUN_MODE: [],
     CONF_BYPASS_FAN: [],
     CONF_NOTIFY_TARGETS: [],
-    CONF_NOTIFY_SAFETY: True,
-    CONF_NOTIFY_BYPASS: True,
-    CONF_NOTIFY_BYPASS_FAN: True,
-    CONF_NOTIFY_BLOCKED: True,
+    CONF_NOTIFY_SAFETY: "once",
+    CONF_NOTIFY_BYPASS: "once",
+    CONF_NOTIFY_BYPASS_FAN: "once",
+    CONF_NOTIFY_BLOCKED: "once",
+    "notify_cooling": "off",
+    "notify_fan_started": "off",
+    "notify_fan_stopped": "off",
+    "notify_run_mode_on": "off",
+    "notify_run_mode_off": "off",
+    **{f"notify_{a}_every": 10 for a in REPEAT_ALERTS},
+    **{f"notify_{a}_max": 6 for a in REPEAT_ALERTS},
+    **{f"notify_{a}_cleared": False for a in REPEAT_ALERTS},
     **TEXT_DEFAULTS,
     **{f"{ACTION_PREFIX}{t}": [] for t in EVENT_TYPES},
+    **{f"{ACTION_PREFIX}{t}_how": "yaml" for t in EVENT_TYPES},
+    **{f"{ACTION_PREFIX}{t}_script": None for t in EVENT_TYPES},
+    **{f"{ACTION_PREFIX}{t}_automation": None for t in EVENT_TYPES},
+    **{f"{ACTION_PREFIX}{t}_skip_conditions": False for t in EVENT_TYPES},
 }
 
 # Services

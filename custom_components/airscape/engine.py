@@ -51,7 +51,9 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import (
+    ACK_ACTION,
     ACTION_PREFIX,
+    ALERTS,
     ASK_CLOSE_ACTION,
     ASK_CLOSE_TAG,
     CONF_ALARM_CODE,
@@ -77,10 +79,6 @@ from .const import (
     CONF_INDOOR_SENSORS,
     CONF_MANUAL_START,
     CONF_MULTI_STEPS,
-    CONF_NOTIFY_BLOCKED,
-    CONF_NOTIFY_BYPASS,
-    CONF_NOTIFY_BYPASS_FAN,
-    CONF_NOTIFY_SAFETY,
     CONF_NOTIFY_TARGETS,
     CONF_OPEN_SHADES,
     CONF_OPEN_WHEN,
@@ -246,6 +244,8 @@ class AirscapeEngine:
         self._started = False
         self._program_key: tuple = ()
         self._sun_wake: CALLBACK_TYPE | None = None
+        self._repeats: dict[str, dict[str, Any]] = {}
+        self._ack_unsub: CALLBACK_TYPE | None = None
         self.next_wake: datetime | None = None
 
     # ------------------------------------------------------------------ options / listeners
@@ -256,7 +256,15 @@ class AirscapeEngine:
     def text(self, key: str, **values: Any) -> str:
         """A notification text from the options, with {reason} {run_mode} {entity} filled in."""
         template = str(self.opt(key) or "")
-        fields = {"reason": "", "run_mode": self.run_mode, "entity": "", **values}
+        fields = {
+            "reason": "",
+            "run_mode": self.run_mode,
+            "entity": "",
+            "speed": self.speed,
+            "indoor": "?" if self.indoor is None else self.indoor,
+            "outdoor": "?" if self.outdoor is None else self.outdoor,
+            **values,
+        }
         try:
             return template.format_map(fields)
         except (KeyError, ValueError, IndexError):
@@ -320,6 +328,8 @@ class AirscapeEngine:
 
         for event_type in EVENT_TYPES:
             sequence = self.opt(f"{ACTION_PREFIX}{event_type}") or []
+            if (self.opt(f"{ACTION_PREFIX}{event_type}_how") or "yaml") != "yaml":
+                continue
             if sequence:
                 try:
                     sequence = await async_validate_actions_config(
@@ -345,6 +355,8 @@ class AirscapeEngine:
         watched |= set(self._bypass_entities(all_=True))
         if self.opt(CONF_PROGRAM_ENTITY):
             watched.add(self.opt(CONF_PROGRAM_ENTITY))
+        if self.opt(CONF_GUARD_ALARM_ENTITY):  # a refused start's alert clears when the alarm allows it
+            watched.add(self.opt(CONF_GUARD_ALARM_ENTITY))
         if watched:
             self._unsubs.append(
                 async_track_state_change_event(hass, sorted(watched), self._state_changed)
@@ -363,6 +375,13 @@ class AirscapeEngine:
 
     @callback
     def async_stop(self) -> None:
+        for state in self._repeats.values():
+            if state["cancel"]:
+                state["cancel"]()
+        self._repeats.clear()
+        if self._ack_unsub:
+            self._ack_unsub()
+            self._ack_unsub = None
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
@@ -411,6 +430,9 @@ class AirscapeEngine:
         if previous == RUN_MODE_OFF:
             await self._run_mode_on(previous)
         elif value == RUN_MODE_OFF:
+            await self.alert(
+                "run_mode_off", "text_run_mode_off_title", "text_run_mode_off", reason=reason
+            )
             await self._fire("run_mode_off", previous=previous, reason=reason)
         if value != RUN_MODE_OFF:
             await self._keep_bypass_on()
@@ -448,11 +470,7 @@ class AirscapeEngine:
         if reason is None:
             return
         self.record("blocked", f"Start refused ({source}): {reason}")
-        if self.opt(CONF_NOTIFY_BLOCKED):
-            await self.async_notify(
-                self.text(CONF_TEXT_BLOCKED_TITLE, reason=reason),
-                self.text(CONF_TEXT_BLOCKED, reason=reason),
-            )
+        await self.alert("blocked", CONF_TEXT_BLOCKED_TITLE, CONF_TEXT_BLOCKED, reason=reason)
         await self._fire("start_blocked", reason=reason)
         raise HomeAssistantError(f"Airscape start blocked: {reason}")
 
@@ -535,6 +553,10 @@ class AirscapeEngine:
         if self.run_mode == RUN_MODE_OFF and start_mode:
             await self.async_set_run_mode(start_mode, "Fan started")
         await self._keep_bypass_on()
+        for name in ("safety", "blocked"):
+            await self.clear_alert(name, "Fan started", cleared=True)
+        await self.clear_alert("cooling", "Fan started")
+        await self.alert("fan_started", "text_fan_started_title", "text_fan_started")
         await self._fire("fan_started")
 
     @callback
@@ -547,6 +569,7 @@ class AirscapeEngine:
         if self.opt(CONF_FAN_STOP_RUN_MODE_OFF) and self.run_mode != RUN_MODE_OFF:
             await self.async_set_run_mode(RUN_MODE_OFF, f"Fan stopped: {reason}")
         await self._close_shades_after_stop()
+        await self.alert("fan_stopped", "text_fan_stopped_title", "text_fan_stopped", reason=reason)
         await self._fire("fan_stopped", reason=reason)
 
     # ------------------------------------------------------------------ house state
@@ -587,10 +610,17 @@ class AirscapeEngine:
             if limit not in (None, ""):
                 cooling = cooling and self.outdoor <= float(limit)
         if cooling and self.cooling_available is False and not initial:
+            self.hass.async_create_task(self._cooling_now(), eager_start=False)
+        elif not cooling and self.cooling_available and "cooling" in self._repeats:
             self.hass.async_create_task(
-                self._fire("cooling_available"), eager_start=False
+                self.clear_alert("cooling", "No longer cooler outside", cleared=True),
+                eager_start=False,
             )
         self.cooling_available = cooling
+        if "blocked" in self._repeats and self._start_blocked_reason() is None:
+            self.hass.async_create_task(
+                self.clear_alert("blocked", "The fan can start", cleared=True), eager_start=False
+            )
 
         # Holds
         self._windows_hold.update(self.windows_open is False)
@@ -670,15 +700,15 @@ class AirscapeEngine:
                 eager_start=False,
             )
 
+    async def _cooling_now(self) -> None:
+        await self.alert("cooling", "text_cooling_title", "text_cooling")
+        await self._fire("cooling_available")
+
     async def _safety_stop(self, reason: str, run_mode_off: bool) -> None:
         self.blocked_reason = reason
         self._cancel_program(f"Safety stop: {reason}")
         self.record("safety", f"Safety stop: {reason}")
-        if self.opt(CONF_NOTIFY_SAFETY):
-            await self.async_notify(
-                self.text(CONF_TEXT_SAFETY_TITLE, reason=reason),
-                self.text(CONF_TEXT_SAFETY, reason=reason),
-            )
+        await self.alert("safety", CONF_TEXT_SAFETY_TITLE, CONF_TEXT_SAFETY, reason=reason)
         if run_mode_off and self.run_mode != RUN_MODE_OFF:
             await self.async_set_run_mode(RUN_MODE_OFF, f"Safety stop: {reason}")
             self.blocked_reason = reason
@@ -839,6 +869,8 @@ class AirscapeEngine:
     async def _run_mode_on(self, previous: str) -> None:
         await self._open_shades()
         await self._disarm()
+        await self.clear_alert("cooling", "Run mode turned on")
+        await self.alert("run_mode_on", "text_run_mode_on_title", "text_run_mode_on")
         await self._fire("run_mode_on", previous=previous)
 
     async def _open_shades(self, forced: bool = False) -> None:
@@ -970,11 +1002,9 @@ class AirscapeEngine:
             wanted += by_fan
         return list(dict.fromkeys(wanted))
 
-    def _notify_for(self, entity_id: str) -> bool:
-        """Notify for this bypass switch? Each list has its own setting."""
-        if entity_id in (self.opt(CONF_BYPASS_RUN_MODE) or []):
-            return bool(self.opt(CONF_NOTIFY_BYPASS))
-        return bool(self.opt(CONF_NOTIFY_BYPASS_FAN))
+    def _bypass_alert(self, entity_id: str) -> str:
+        """The alert for this bypass switch: each list has its own setting."""
+        return "bypass" if entity_id in (self.opt(CONF_BYPASS_RUN_MODE) or []) else "bypass_fan"
 
     async def _keep_bypass_on(self) -> None:
         for entity_id in self._bypass_entities():
@@ -983,12 +1013,12 @@ class AirscapeEngine:
                 domain = entity_id.split(".", 1)[0]
                 await self._call(domain, "turn_on", {"entity_id": entity_id})
                 self.record("bypass", f"Turned on {entity_id}")
-                if self._notify_for(entity_id):
-                    name = _name(self.hass, entity_id)
-                    await self.async_notify(
-                        self.text(CONF_TEXT_BYPASS_ON_TITLE, entity=name),
-                        self.text(CONF_TEXT_BYPASS_ON, entity=name),
-                    )
+                await self.alert(
+                    self._bypass_alert(entity_id),
+                    CONF_TEXT_BYPASS_ON_TITLE,
+                    CONF_TEXT_BYPASS_ON,
+                    entity=_name(self.hass, entity_id),
+                )
 
     async def _bypass_turned_off(self, entity_id: str) -> None:
         if entity_id not in self._bypass_entities():
@@ -996,12 +1026,12 @@ class AirscapeEngine:
         domain = entity_id.split(".", 1)[0]
         await self._call(domain, "turn_on", {"entity_id": entity_id})
         self.record("bypass", f"Turned {entity_id} back on")
-        if self._notify_for(entity_id):
-            name = _name(self.hass, entity_id)
-            await self.async_notify(
-                self.text(CONF_TEXT_BYPASS_RESTORED_TITLE, entity=name),
-                self.text(CONF_TEXT_BYPASS_RESTORED, entity=name),
-            )
+        await self.alert(
+            self._bypass_alert(entity_id),
+            CONF_TEXT_BYPASS_RESTORED_TITLE,
+            CONF_TEXT_BYPASS_RESTORED,
+            entity=_name(self.hass, entity_id),
+        )
 
     # ------------------------------------------------------------------ events, actions, notify
     async def _fire(self, event_type: str, **extra: Any) -> None:
@@ -1016,6 +1046,20 @@ class AirscapeEngine:
             **extra,
         }
         self.hass.bus.async_fire(EVENT, {"entry_id": self.entry.entry_id, **variables})
+        how = self.opt(f"{ACTION_PREFIX}{event_type}_how") or "yaml"
+        if how in ("script", "automation"):
+            target = self.opt(f"{ACTION_PREFIX}{event_type}_{how}")
+            if not target:
+                return
+            data: dict[str, Any] = {"entity_id": target, "variables": {"airscape": variables, **variables}}
+            if how == "script":
+                call = ("script", "turn_on", data)
+            else:
+                data["skip_condition"] = bool(self.opt(f"{ACTION_PREFIX}{event_type}_skip_conditions"))
+                call = ("automation", "trigger", data)
+            self.hass.async_create_task(self._call(*call), eager_start=False)
+            self.record("actions", f"Ran {target} for {event_type.replace('_', ' ')}")
+            return
         script = self._scripts.get(event_type)
         if script is None:
             return
@@ -1025,6 +1069,88 @@ class AirscapeEngine:
             eager_start=False,
         )
         self.record("actions", f"Ran the {event_type.replace('_', ' ')} actions")
+
+    def alert_mode(self, name: str) -> str:
+        """off / once / repeat. Settings from before 2026.12.15 hold true / false."""
+        key, can_repeat = ALERTS[name]
+        value = self.opt(key)
+        if value is True:
+            return "once"
+        if value in (False, None, ""):
+            return "off"
+        return "repeat" if value == "repeat" and can_repeat else ("off" if value == "off" else "once")
+
+    async def alert(self, name: str, title_key: str, message_key: str, **values: Any) -> None:
+        """Send an alert, as its setting says. A repeating one comes back until cleared or acknowledged."""
+        mode = self.alert_mode(name)
+        if mode == "off":
+            return
+        title, message = self.text(title_key, **values), self.text(message_key, **values)
+        if mode == "once":
+            await self.async_notify(title, message)
+            return
+        await self.clear_alert(name, None, silent=True)
+        every = max(1.0, float(self.opt(f"notify_{name}_every") or 10)) * 60
+        state = {"count": 0, "max": max(1, int(self.opt(f"notify_{name}_max") or 1)),
+                 "title": title, "message": message, "cancel": None}
+        self._repeats[name] = state
+        self._listen_acks()
+
+        async def send() -> None:
+            if self._repeats.get(name) is not state:
+                return
+            state["count"] += 1
+            await self.async_notify(title, message, data=self._alert_data(name))
+            if state["count"] >= state["max"]:
+                self._repeats.pop(name, None)
+                self.record("alert", f"{name}: sent {state['count']} time(s), the last one")
+                return
+
+            @callback
+            def due(_now: datetime) -> None:
+                state["cancel"] = None
+                self.hass.async_create_task(send(), eager_start=False)
+
+            state["cancel"] = async_call_later(self.hass, every, due)
+
+        await send()
+
+    def _alert_data(self, name: str) -> dict[str, Any]:
+        return {
+            "tag": f"airscape_{name}",
+            "actions": [{"action": ACK_ACTION.format(name.upper()), "title": self.text("text_ack_button")}],
+        }
+
+    async def clear_alert(
+        self, name: str, why: str | None, cleared: bool = False, silent: bool = False
+    ) -> None:
+        """Stop a repeating alert. cleared: also send its cleared message, when that's on."""
+        state = self._repeats.pop(name, None)
+        if state is None:
+            return
+        if state["cancel"]:
+            state["cancel"]()
+        if silent:
+            return
+        await self.async_notify(None, "clear_notification", data={"tag": f"airscape_{name}"})
+        if why:
+            self.record("alert", f"{name} alert cleared: {why}")
+        if cleared and self.opt(f"notify_{name}_cleared"):
+            await self.async_notify(state["title"], self.text(f"text_{name}_cleared"))
+
+    @callback
+    def _listen_acks(self) -> None:
+        if self._ack_unsub is not None:
+            return
+        actions = {ACK_ACTION.format(n.upper()): n for n in ALERTS}
+
+        @callback
+        def tapped(event: Event) -> None:
+            name = actions.get(event.data.get("action"))
+            if name and name in self._repeats:
+                self.hass.async_create_task(self.clear_alert(name, "Acknowledged"), eager_start=False)
+
+        self._ack_unsub = self.hass.bus.async_listen("mobile_app_notification_action", tapped)
 
     async def async_notify(
         self, title: str | None, message: str, data: dict[str, Any] | None = None
@@ -1055,6 +1181,7 @@ class AirscapeEngine:
             "safety": dict(self.safety),
             "program": self.program_text(),
             "next_wake": self.next_wake.isoformat() if self.next_wake else None,
+            "repeating": {n: st["count"] for n, st in self._repeats.items()},
             "blocked_reason": self.blocked_reason,
             "indoor": self.indoor,
             "outdoor": self.outdoor,

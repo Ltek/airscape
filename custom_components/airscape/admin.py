@@ -22,8 +22,10 @@ from homeassistant.helpers.script import async_validate_actions_config
 from homeassistant.util import yaml as yaml_util
 
 from .const import (
+    ACTION_HOW,
     ACTION_PREFIX,
     ALARM_STATES,
+    ALERTS,
     CLOSE_WHEN,
     CONF_ALARM_CODE,
     CONF_SIDEBAR,
@@ -32,8 +34,10 @@ from .const import (
     DOMAIN,
     EVENT_TYPES,
     MANUAL_START_OPTIONS,
+    NOTIFY_MODES,
     OPEN_WHEN,
     PRESET_NAMES,
+    REPEAT_ALERTS,
     RULES,
     RUN_MODES,
     SPEED_PRESETS,
@@ -88,6 +92,22 @@ def _time(value: Any) -> str | None:
         return None
     parsed: dt_time = cv.time(value)
     return parsed.strftime("%H:%M:%S")
+
+
+def _notify_mode(can_repeat: bool):
+    """off / once / repeat; true and false (settings from before 2026.12.15) are once and off."""
+    modes = NOTIFY_MODES if can_repeat else ["off", "once"]
+
+    def check(value: Any) -> str:
+        if value is True:
+            return "once"
+        if value is False or value in (None, ""):
+            return "off"
+        if value not in modes:
+            raise vol.Invalid(f"Expected one of {', '.join(modes)}")
+        return value
+
+    return check
 
 
 STEP = vol.Schema(
@@ -164,13 +184,18 @@ VALIDATORS: dict[str, Any] = {
     "bypass_fan": _entities(["input_boolean", "switch"]),
     # notifications
     "notify_targets": vol.All(vol.Any(None, [cv.string]), lambda v: v or []),
-    "notify_safety": cv.boolean,
-    "notify_bypass": cv.boolean,
-    "notify_bypass_fan": cv.boolean,
-    "notify_blocked": cv.boolean,
+    **{key: _notify_mode(rep) for key, rep in ALERTS.values()},
+    **{f"notify_{a}_every": _num(1, 1440) for a in REPEAT_ALERTS},
+    **{f"notify_{a}_max": _num(1, 100) for a in REPEAT_ALERTS},
+    **{f"notify_{a}_cleared": cv.boolean for a in REPEAT_ALERTS},
     **{k: vol.Any(None, cv.string) for k in TEXT_DEFAULTS},
 }
 ACTION_KEYS = [f"{ACTION_PREFIX}{t}" for t in EVENT_TYPES]
+for _t in EVENT_TYPES:
+    VALIDATORS[f"{ACTION_PREFIX}{_t}_how"] = vol.In(ACTION_HOW)
+    VALIDATORS[f"{ACTION_PREFIX}{_t}_script"] = _entity("script")
+    VALIDATORS[f"{ACTION_PREFIX}{_t}_automation"] = _entity("automation")
+    VALIDATORS[f"{ACTION_PREFIX}{_t}_skip_conditions"] = cv.boolean
 # Changing these needs the fan's connection set up again (a reload).
 CONNECTION_KEYS = ("scan_interval", "max_speed", "door_timeout", "failures_before_unavailable")
 
@@ -230,7 +255,7 @@ async def async_setup_admin(hass: HomeAssistant) -> None:
     """Register the websocket commands, the files and the panel (once)."""
     data = hass.data.setdefault(f"{DOMAIN}_admin", {})
     if not data.get("commands"):
-        for command in (ws_state, ws_save, ws_command, ws_import, ws_export, ws_import_settings):
+        for command in (ws_state, ws_save, ws_command, ws_export, ws_import_settings):
             websocket_api.async_register_command(hass, command)
         data["commands"] = True
     if not data.get("static"):
@@ -325,6 +350,8 @@ def ws_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
     options = {k: entry.options.get(k, v) for k, v in DEFAULTS.items()}
     options.setdefault(CONF_SIDEBAR, DEFAULTS[CONF_SIDEBAR])
     options[CONF_ALARM_CODE] = KEEP_CODE if entry.options.get(CONF_ALARM_CODE) else ""
+    for key, can_repeat in ALERTS.values():
+        options[key] = _notify_mode(can_repeat)(options.get(key))
     for key, default in (("open_shades", 100), ("close_shades", 0)):
         options[key] = [
             {"entity": v, "position": default} if isinstance(v, str) else v
@@ -376,6 +403,9 @@ def ws_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
                 "run_modes": RUN_MODES,
                 "events": EVENT_TYPES,
                 "wake_when": WAKE_WHEN,
+                "notify_modes": NOTIFY_MODES,
+                "alerts": {a: {"key": k, "repeat": r} for a, (k, r) in ALERTS.items()},
+                "action_how": ACTION_HOW,
                 "speed_presets": list(SPEED_PRESETS),
             },
         },
@@ -448,49 +478,6 @@ async def ws_command(hass: HomeAssistant, connection: websocket_api.ActiveConnec
         connection.send_error(msg["id"], "failed", str(err))
         return
     connection.send_result(msg["id"], {"ok": True})
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): f"{DOMAIN}/admin/import",
-        vol.Required("entry_id"): str,
-        vol.Required("sources"): {str: str},
-    }
-)
-@websocket_api.require_admin
-@websocket_api.async_response
-async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """Copy other entities' current values into the run mode and presets, once."""
-    try:
-        entry = _entry(hass, msg["entry_id"])
-    except HomeAssistantError as err:
-        connection.send_error(msg["id"], "not_found", str(err))
-        return
-    engine = entry.runtime_data.engine
-    copied, errors = [], {}
-    for key, source in msg["sources"].items():
-        if not source:
-            continue
-        state = hass.states.get(source)
-        if state is None:
-            errors[key] = f"{source} not found"
-            continue
-        if key == "run_mode":
-            if state.state not in RUN_MODES:
-                errors[key] = f"{state.state} isn't one of {', '.join(RUN_MODES)}"
-                continue
-            await engine.async_set_run_mode(state.state, f"Copied from {source}")
-        elif key in SPEED_PRESETS:
-            try:
-                engine.set_preset(key, float(int(round(float(state.state)))))
-            except ValueError:
-                errors[key] = f"{source} is {state.state}, not a number"
-                continue
-        else:
-            errors[key] = "Unknown"
-            continue
-        copied.append(key)
-    connection.send_result(msg["id"], {"copied": copied, "errors": errors})
 
 
 # ----------------------------------------------------------------------------- export / import
