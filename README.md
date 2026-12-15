@@ -32,6 +32,8 @@ Using [quielb/hass-airscape](https://github.com/quielb/hass-airscape)? See
 - 🔔 **Notifications** — safety stops, refused starts and bypass, with texts you set
 - ⚙️ **Your actions and events** — for each event, actions you write, a script or an automation, and an `airscape_event` for automations
 - 🔁 **Repeating alerts** — every notification can repeat, a number of times or until someone taps Acknowledge, and stops when it no longer applies; each has its own targets or the defaults
+- 😴 **Hibernate and seasons** — the off-season: the run mode is locked Off and the fan kept off; season dates remind you (or switch on their own), and hints suggest waking up or hibernating
+- 🐕 **Watchdog** — a notification when the fan stops answering, and when it's back
 - 📋 **Activity** — the integration's own log, the last stop and its reason, and the program running now
 
 ---
@@ -114,6 +116,9 @@ Airscape (Ltek) uses the same domain (`airscape`) and the same unique IDs, so yo
 | **Repeating alerts** | Every notification: off, once, or every N minutes up to M times or until acknowledged, ending when it no longer applies; its own targets or the defaults; a cleared message for stops, refused starts and cooling |
 | **Activity** | The last 50 things it did; Last stop with its reason; the program and its next step |
 | **Export and import** | Every setting and the presets in one YAML file; an import shows its changes before saving |
+| **Hibernate** | The run mode locked Off, Sleep/Wake/shades/alarm/bypass/cooling off, the fan kept off (turned off at once if it starts), read less often; a switch entity |
+| **Seasons** | Yearly date windows; at their start and end a reminder with buttons, or it switches on its own; weather and not-used hints |
+| **Watchdog** | Fan offline after N minutes, and back online; a Fan online sensor |
 | **Diagnostics** | One download with the fan's status and the integration's state; addresses and the alarm code removed |
 
 ---
@@ -200,11 +205,11 @@ summary); *Expand all* opens a whole tab. To change the fan's address, use **Rec
 
 | Tab | What's on it |
 |---|---|
-| **Overview** | Status and controls only: the fan, run mode, speed, Open / Close shades, Add an hour, the house temperatures and windows, and the History Log (folded) |
-| **Run Mode** | Set once, rarely changed; the parts fold. **Modes**: the speed presets (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start. **Temperatures**: the indoor and outdoor sensors, Cooling available and its actions |
+| **Overview** | Status and controls only (a banner while hibernating or offline, with Wake up): the fan, run mode, speed, Open / Close shades, Add an hour, the house temperatures and windows, and the History Log (folded) |
+| **Run Mode** | Set once, rarely changed; the parts fold. **Season**: Hibernate (keep the fan off, how often to read it, the watchdog), season dates and what happens at their start and end, the weather hint, not used for a while. **Modes**: the speed presets (they apply at once), Sleep, Wake (a time, dawn or sunrise), Manual Start. **Temperatures**: the indoor and outdoor sensors, Cooling available and its actions |
 | **Actions** | **Starting**: start checks, open shades, disarm, bypass switches, and the actions for run mode turned on, fan started and start refused. **Stopping**: the window stop (with the windows it watches, open or closed) and the temperature stop, each with its on/off switch, after the fan stops, close shades, and the actions for a stop, fan stopped and run mode turned off. Each step folds |
 | **Notifications** | Global Defaults (default targets, how often to repeat, the most times or until acknowledged); then panels for Fan, Run Mode, Shades, Bypass, Temperature and Windows, each notification (off, once or repeating) with its own targets and repeat settings, or the defaults, and its Notification Strings |
-| **Settings** | The fan's connection, the sidebar, and **export and import** of every setting |
+| **Settings** | The fan's connection, the watchdog, the sidebar, and **export and import** of every setting |
 
 Each event's **Your actions** runs one of: actions you write (YAML, as in a script), a script you pick, or an
 automation you pick (optionally skipping its conditions). A script or automation gets the event's values as
@@ -215,7 +220,29 @@ variables (`type`, `run_mode`, `previous`, `reason`, `speed`, `indoor`, `outdoor
 
 Every setting by its name in an exported file, with its default (— = empty or off). A file you import only needs the settings it changes.
 
-**Run Mode**
+**Run Mode: Season**
+
+| Setting | Default |
+|---|---|
+| `hibernate_stop_fan` | true |
+| `hibernate_scan_interval` | 60 |
+| `hibernate_watchdog` | true |
+| `seasons` | — |
+| `season_start_action` | remind |
+| `season_end_action` | auto |
+| `season_time` | 09:00:00 |
+| `hint_enabled` | true |
+| `hint_days` | 3 |
+| `hint_of` | 5 |
+| `hint_indoor_min` | 74.0 |
+| `hint_from` | 17:00:00 |
+| `hint_to` | 23:59:00 |
+| `idle_enabled` | true |
+| `idle_days` | 21 |
+
+`seasons` is a list of `start` / `end` as MM-DD (the end is the last day). The start and end actions are `remind`, `auto` or `none`. Hibernating itself is the Hibernate switch entity, not a setting.
+
+**Run Mode: Modes and Temperatures**
 
 | Setting | Default |
 |---|---|
@@ -239,7 +266,7 @@ Every setting by its name in an exported file, with its default (— = empty or 
 | `cooling_margin` | 2.0 |
 | `cooling_max_outdoor` | — |
 
-**Starting**
+**Actions: Starting**
 
 | Setting | Default |
 |---|---|
@@ -257,7 +284,7 @@ Every setting by its name in an exported file, with its default (— = empty or 
 | `bypass_run_mode` | — |
 | `bypass_fan` | — |
 
-**Stopping**
+**Actions: Stopping**
 
 | Setting | Default |
 |---|---|
@@ -289,6 +316,7 @@ Every setting by its name in an exported file, with its default (— = empty or 
 | Setting | Default |
 |---|---|
 | `notify_safety` | once |
+| `notify_too_warm` | once |
 | `notify_blocked` | once |
 | `notify_cooling` | off |
 | `notify_bypass` | once |
@@ -297,8 +325,13 @@ Every setting by its name in an exported file, with its default (— = empty or 
 | `notify_fan_stopped` | off |
 | `notify_run_mode_on` | off |
 | `notify_run_mode_off` | off |
+| `notify_offline` | repeat |
+| `notify_hibernate_stop` | once |
+| `notify_season` | once |
+| `notify_season_hint` | once |
+| `notify_idle_hint` | once |
 
-Each is `off`, `once` or `repeat` (`true` / `false` from older files mean once / off). Per alert, empty = the Global Defaults:
+Each is `off`, `once` or `repeat` (`season`, `season_hint` and `idle_hint`: off or once; `true` / `false` from older files mean once / off). Per alert, empty = the Global Defaults:
 
 | Setting | Default |
 |---|---|
@@ -306,10 +339,10 @@ Each is `off`, `once` or `repeat` (`true` / `false` from older files mean once /
 | `notify_<alert>_every` | — (minutes) |
 | `notify_<alert>_stop` | default (`default`, `max` or `ack` = until acknowledged) |
 | `notify_<alert>_max` | — |
-| `notify_<alert>_cleared` | false (only `safety`, `blocked`, `cooling`) |
+| `notify_<alert>_cleared` | false, true for `offline` (only `safety`, `too_warm`, `blocked`, `cooling`, `offline`) |
 | `notify_ask_targets` | — (the close-shades question) |
 
-Alerts: `safety` (window stop), `too_warm` (temperature stop; uses `safety`'s settings until set), `blocked`, `cooling`, `bypass`, `bypass_fan`, `fan_started`, `fan_stopped`, `run_mode_on`, `run_mode_off`. Their strings are `text_<alert>_title`, `text_<alert>` and, for the cleared ones, `text_<alert>_cleared`.
+Alerts: `safety` (window stop), `too_warm` (temperature stop; uses `safety`'s settings until set), `blocked`, `cooling`, `bypass`, `bypass_fan`, `fan_started`, `fan_stopped`, `run_mode_on`, `run_mode_off`, `offline`, `hibernate_stop`, `season`, `season_hint`, `idle_hint`. Their strings are `text_<alert>_title`, `text_<alert>` and, for the cleared ones, `text_<alert>_cleared`; the season reminders use `text_season_start…`, `text_season_end…`, `text_season_auto_…` and `text_btn_…`.
 
 **Settings**
 
@@ -320,6 +353,8 @@ Alerts: `safety` (window stop), `too_warm` (temperature stop; uses `safety`'s se
 | `max_speed` | 0 |
 | `door_timeout` | 90 |
 | `failures_before_unavailable` | 3 |
+| `watchdog` | true |
+| `watchdog_delay` | 5 |
 | `sidebar` | true |
 
 **Your actions (Actions and Run Mode tabs)**
@@ -332,7 +367,7 @@ Alerts: `safety` (window stop), `too_warm` (temperature stop; uses `safety`'s se
 | `actions_<event>_automation` | — |
 | `actions_<event>_skip_conditions` | false |
 
-Events: `run_mode_on`, `run_mode_off`, `fan_started`, `fan_stopped`, `safety_stop`, `cooling_available`, `start_blocked`.
+Events: `hibernate_on`, `hibernate_off`, `fan_offline`, `fan_online`, `run_mode_on`, `run_mode_off`, `fan_started`, `fan_stopped`, `safety_stop`, `cooling_available`, `start_blocked`.
 
 </details>
 
@@ -352,7 +387,7 @@ Events: `run_mode_on`, `run_mode_off`, `fan_started`, `fan_stopped`, `safety_sto
 
 | Event | Fired when |
 |---|---|
-| `airscape_event` | Something happened. `type`: `run_mode_on`, `run_mode_off`, `fan_started`, `fan_stopped`, `safety_stop`, `cooling_available`, `start_blocked`; with `run_mode`, `previous`, `reason`, `speed`, `indoor`, `outdoor` |
+| `airscape_event` | Something happened. `type`: `hibernate_on`, `hibernate_off`, `fan_offline`, `fan_online`, `season_reminder`, `run_mode_on`, `run_mode_off`, `fan_started`, `fan_stopped`, `safety_stop`, `cooling_available`, `start_blocked`; with `run_mode`, `previous`, `reason`, `speed`, `indoor`, `outdoor` |
 
 ```yaml
 triggers:

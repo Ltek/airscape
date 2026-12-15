@@ -6,6 +6,7 @@ Every setting the options flow has is here too, on tabs, with live status. Admin
 from __future__ import annotations
 
 import logging
+from datetime import date as datetime_date
 from datetime import time as dt_time
 from pathlib import Path
 from typing import Any
@@ -44,6 +45,7 @@ from .const import (
     REPEAT_STOP,
     RULES,
     RUN_MODES,
+    SEASON_ACTIONS,
     SPEED_PRESETS,
     TEXT_DEFAULTS,
     VERSION,
@@ -120,6 +122,23 @@ def _notify_mode(can_repeat: bool):
     return check
 
 
+def _monthday(value: Any) -> str:
+    """MM-DD (e.g. 06-01)."""
+    try:
+        month, day = (int(x) for x in str(value).split("-")[:2])
+        datetime_date(2024, month, day)  # a leap year: Feb 29 is allowed
+    except (ValueError, TypeError) as err:
+        raise vol.Invalid("Expected a date as MM-DD, e.g. 06-01") from err
+    return f"{month:02d}-{day:02d}"
+
+
+def _time_req(value: Any) -> str:
+    result = _time(value)
+    if result is None:
+        raise vol.Invalid("Expected a time")
+    return result
+
+
 STEP = vol.Schema(
     {vol.Required("speed"): vol.In(PRESET_NAMES), vol.Required("after"): _num(0, 600)}
 )
@@ -143,6 +162,25 @@ VALIDATORS: dict[str, Any] = {
     "door_timeout": _num(10, 600),
     "failures_before_unavailable": _num(1, 20),
     CONF_SIDEBAR: cv.boolean,
+    # watchdog, hibernate, seasons, hints
+    "watchdog": cv.boolean,
+    "watchdog_delay": _num(1, 1440),
+    "hibernate_scan_interval": _num(5, 3600),
+    "hibernate_stop_fan": cv.boolean,
+    "hibernate_watchdog": cv.boolean,
+    "seasons": vol.All(vol.Any(None, [vol.Schema({vol.Required("start"): _monthday, vol.Required("end"): _monthday})]),
+                       lambda v: v or [], vol.Length(max=6)),
+    "season_start_action": vol.In(SEASON_ACTIONS),
+    "season_end_action": vol.In(SEASON_ACTIONS),
+    "season_time": _time_req,
+    "hint_enabled": cv.boolean,
+    "hint_days": _num(1, 30),
+    "hint_of": _num(1, 30),
+    "hint_indoor_min": _num(-40, 120, integer=False),
+    "hint_from": _time_req,
+    "hint_to": _time_req,
+    "idle_enabled": cv.boolean,
+    "idle_days": _num(1, 365),
     # temperatures
     "indoor_sensors": _entities("sensor"),
     "indoor_rule": vol.In(RULES),
@@ -431,6 +469,7 @@ def ws_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
                 "notify_modes": NOTIFY_MODES,
                 "alerts": {a: {"key": k, "repeat": r, "cleared": a in CLEARED_ALERTS} for a, (k, r) in ALERTS.items()},
                 "repeat_stop": REPEAT_STOP,
+                "season_actions": SEASON_ACTIONS,
                 "label_windows": _label_windows(hass),
                 "action_how": ACTION_HOW,
                 "speed_presets": list(SPEED_PRESETS),
@@ -468,7 +507,7 @@ async def ws_save(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
         vol.Required("type"): f"{DOMAIN}/admin/command",
         vol.Required("entry_id"): str,
         vol.Required("command"): vol.In(
-            ["run_mode", "speed", "preset", "safety", "open_shades", "close_shades", "add_time"]
+            ["run_mode", "speed", "preset", "safety", "open_shades", "close_shades", "add_time", "hibernate"]
         ),
         vol.Optional("key"): str,
         vol.Optional("value"): vol.Any(str, int, float, bool),
@@ -493,6 +532,8 @@ async def ws_command(hass: HomeAssistant, connection: websocket_api.ActiveConnec
             engine.set_preset(key, float(int(value)))
         elif command == "safety":
             engine.set_safety(msg.get("key", ""), bool(value))
+        elif command == "hibernate":
+            await engine.async_set_hibernate(bool(value), "Set on the Airscape page")
         elif command == "open_shades":
             await engine.async_open_shades()
         elif command == "close_shades":

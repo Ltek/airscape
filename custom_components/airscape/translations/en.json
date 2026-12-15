@@ -115,6 +115,9 @@
       },
       "windows_open": {
         "name": "Windows open"
+      },
+      "online": {
+        "name": "Fan online"
       }
     },
     "button": {
@@ -134,6 +137,9 @@
       },
       "safety_too_warm": {
         "name": "Temperature stop"
+      },
+      "hibernate": {
+        "name": "Hibernate"
       }
     }
   },

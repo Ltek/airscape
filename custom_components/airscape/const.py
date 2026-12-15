@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 DOMAIN = "airscape"
-VERSION = "2026.12.15.8"
+VERSION = "2026.12.15.9"
 
 EVENT = "airscape_event"
 
@@ -110,7 +110,32 @@ DISARM_METHODS = ["none", "house_modes", "alarm_panel", "script"]
 CONF_BYPASS_RUN_MODE = "bypass_run_mode"
 CONF_BYPASS_FAN = "bypass_fan"
 
-# --- Notifications --------------------------------------------------------------------------
+# --- Watchdog and hibernate ------------------------------------------------------------------
+CONF_WATCHDOG = "watchdog"
+CONF_WATCHDOG_DELAY = "watchdog_delay"  # minutes offline before the alert
+CONF_HIBERNATE_SCAN = "hibernate_scan_interval"  # seconds
+CONF_HIBERNATE_STOP_FAN = "hibernate_stop_fan"
+CONF_HIBERNATE_WATCHDOG = "hibernate_watchdog"
+CONF_SEASONS = "seasons"  # [{start: "MM-DD", end: "MM-DD"}], the end is the last day of the season
+CONF_SEASON_START = "season_start_action"
+CONF_SEASON_END = "season_end_action"
+CONF_SEASON_TIME = "season_time"
+SEASON_ACTIONS = ["remind", "auto", "none"]
+CONF_HINT = "hint_enabled"
+CONF_HINT_DAYS = "hint_days"
+CONF_HINT_OF = "hint_of"
+CONF_HINT_INDOOR = "hint_indoor_min"
+CONF_HINT_FROM = "hint_from"
+CONF_HINT_TO = "hint_to"
+CONF_IDLE = "idle_enabled"
+CONF_IDLE_DAYS = "idle_days"
+SNOOZE_DAYS = 7  # "remind me in a week", and the least time between two hints
+BTN_WAKE = "AIRSCAPE_WAKE"
+BTN_LATER = "AIRSCAPE_LATER"
+BTN_HIBERNATE = "AIRSCAPE_HIBERNATE"
+BTN_NOT_YET = "AIRSCAPE_NOT_YET"
+
+# --- Notifications -------------------------------------------------------------------------------------------------------------------------------------------------
 CONF_NOTIFY_TARGETS = "notify_targets"
 CONF_NOTIFY_SAFETY = "notify_safety"
 CONF_NOTIFY_BYPASS = "notify_bypass"
@@ -131,14 +156,19 @@ ALERTS: dict[str, tuple[str, bool]] = {
     "fan_stopped": ("notify_fan_stopped", True),
     "run_mode_on": ("notify_run_mode_on", True),
     "run_mode_off": ("notify_run_mode_off", True),
+    "offline": ("notify_offline", True),  # the watchdog
+    "hibernate_stop": ("notify_hibernate_stop", True),  # the fan started while hibernating
+    "season": ("notify_season", False),  # season reminders and automatic changes
+    "season_hint": ("notify_season_hint", False),  # the weather looks right: wake up?
+    "idle_hint": ("notify_idle_hint", False),  # not used for a while: hibernate?
 }
 REPEAT_ALERTS = [a for a, (_, rep) in ALERTS.items() if rep]
 # Alerts with a "cleared" message (their condition can end on its own in a way worth telling)
-CLEARED_ALERTS = ["safety", "too_warm", "blocked", "cooling"]
+CLEARED_ALERTS = ["safety", "too_warm", "blocked", "cooling", "offline"]
 
 
 def fallback_key(key: str) -> str | None:
-    """The too-warm alert was part of the safety alert before 2026.12.15.8: until it's set, it uses those."""
+    """The too-warm alert was part of the safety alert before 2026.12.15.9: until it's set, it uses those."""
     if key.startswith("notify_too_warm"):
         return "notify_safety" + key[len("notify_too_warm"):]
     if key.startswith("text_too_warm"):
@@ -194,8 +224,31 @@ TEXT_DEFAULTS = {
     CONF_TEXT_ASK: "The fan has stopped ({reason}).",
     CONF_TEXT_ASK_BUTTON: "Close shades",
     "text_ack_button": "Acknowledge",
+    "text_offline_title": "Airscape is offline",
+    "text_offline": "The fan hasn't answered for {minutes} minutes.",
+    "text_offline_cleared": "Airscape is back online.",
+    "text_hibernate_stop_title": "Airscape turned off",
+    "text_hibernate_stop": "The fan started while hibernating, so it was turned off.",
+    "text_season_start_title": "Airscape season",
+    "text_season_start": "The fan season starts today. Wake Airscape up?",
+    "text_season_end_title": "Airscape season over",
+    "text_season_end": "The fan season ended. Hibernate Airscape?",
+    "text_season_auto_wake": "The fan season started: Airscape woke up.",
+    "text_season_auto_hibernate": "The fan season ended: Airscape is hibernating.",
+    "text_season_hint_title": "Airscape - fan weather",
+    "text_season_hint": "Cool evenings and a warm house on {days} of the last {of} days. Wake Airscape up?",
+    "text_idle_hint_title": "Airscape not used",
+    "text_idle_hint": "The fan hasn't run for {days} days. Hibernate Airscape?",
+    "text_btn_wake": "Wake up",
+    "text_btn_later": "Remind me in a week",
+    "text_btn_hibernate": "Hibernate now",
+    "text_btn_not_yet": "Not yet",
 }
 EVENT_TYPES = [
+    "hibernate_on",
+    "hibernate_off",
+    "fan_offline",
+    "fan_online",
     "run_mode_on",
     "run_mode_off",
     "fan_started",
@@ -217,6 +270,23 @@ DEFAULTS: dict[str, Any] = {
     CONF_DOOR_TIMEOUT: 90,
     CONF_FAILURES: 3,
     CONF_SIDEBAR: True,
+    CONF_WATCHDOG: True,
+    CONF_WATCHDOG_DELAY: 5,
+    CONF_HIBERNATE_SCAN: 60,
+    CONF_HIBERNATE_STOP_FAN: True,
+    CONF_HIBERNATE_WATCHDOG: True,
+    CONF_SEASONS: [],
+    CONF_SEASON_START: "remind",
+    CONF_SEASON_END: "auto",
+    CONF_SEASON_TIME: "09:00:00",
+    CONF_HINT: True,
+    CONF_HINT_DAYS: 3,
+    CONF_HINT_OF: 5,
+    CONF_HINT_INDOOR: 74.0,
+    CONF_HINT_FROM: "17:00:00",
+    CONF_HINT_TO: "23:59:00",
+    CONF_IDLE: True,
+    CONF_IDLE_DAYS: 21,
     CONF_INDOOR_SENSORS: [],
     CONF_INDOOR_RULE: "average",
     CONF_OUTDOOR_SENSORS: [],
@@ -275,6 +345,11 @@ DEFAULTS: dict[str, Any] = {
     CONF_NOTIFY_BLOCKED: "once",
     "notify_too_warm": "once",
     "notify_cooling": "off",
+    "notify_offline": "repeat",
+    "notify_hibernate_stop": "once",
+    "notify_season": "once",
+    "notify_season_hint": "once",
+    "notify_idle_hint": "once",
     "notify_fan_started": "off",
     "notify_fan_stopped": "off",
     "notify_run_mode_on": "off",
@@ -287,7 +362,7 @@ DEFAULTS: dict[str, Any] = {
     **{f"notify_{a}_every": None for a in ALERTS},
     **{f"notify_{a}_max": None for a in ALERTS},
     **{f"notify_{a}_stop": "default" for a in ALERTS},
-    **{f"notify_{a}_cleared": False for a in CLEARED_ALERTS},
+    **{f"notify_{a}_cleared": a == "offline" for a in CLEARED_ALERTS},
     "notify_ask_targets": [],
     **TEXT_DEFAULTS,
     **{f"{ACTION_PREFIX}{t}": [] for t in EVENT_TYPES},

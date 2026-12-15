@@ -14,12 +14,14 @@ const LABEL = {
   close_when: { always: "Close them", ask: "Ask first", never: "Leave them" },
   wake_when: { time: "A time", dawn: "Dawn", sunrise: "Sunrise" },
   notify_modes: { off: "Off", once: "Once", repeat: "Repeat" },
+  season_actions: { remind: "Remind me", auto: "Switch on its own", none: "Nothing" },
+  months: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   repeat_stop: { default: "Default", max: "After a number of times", ack: "Until acknowledged" },
   action_how: { yaml: "Write actions", script: "Run a script", automation: "Run an automation" },
   disarm_methods: { none: "Nothing", house_modes: "House Modes", alarm_panel: "Alarm panel", script: "A script" },
   alarm_states: { disarmed: "Disarmed", armed_home: "Armed home", armed_away: "Armed away", armed_night: "Armed night", armed_vacation: "Armed vacation", armed_custom_bypass: "Armed custom bypass" },
-  events: { run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", fan_started: "Fan started", fan_stopped: "Fan stopped (after the delay)", safety_stop: "Window or temperature stop", cooling_available: "Cooling available", start_blocked: "Start refused" },
-  alerts: { safety: "Window stop", too_warm: "Temperature stop (too warm)", blocked: "Start refused", cooling: "Cooling available", bypass: "Bypass: run-mode switches", bypass_fan: "Bypass: run-mode-or-fan switches", fan_started: "Fan started", fan_stopped: "Fan stopped", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off" },
+  events: { hibernate_on: "Hibernate turned on", hibernate_off: "Woke up from hibernate", fan_offline: "Fan offline", fan_online: "Fan back online", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", fan_started: "Fan started", fan_stopped: "Fan stopped (after the delay)", safety_stop: "Window or temperature stop", cooling_available: "Cooling available", start_blocked: "Start refused" },
+  alerts: { safety: "Window stop", too_warm: "Temperature stop (too warm)", blocked: "Start refused", cooling: "Cooling available", bypass: "Bypass: run-mode switches", bypass_fan: "Bypass: run-mode-or-fan switches", fan_started: "Fan started", fan_stopped: "Fan stopped", run_mode_on: "Run mode turned on", run_mode_off: "Run mode turned off", offline: "Fan offline", hibernate_stop: "Fan started while hibernating", season: "Season start and end", season_hint: "Weather hint", idle_hint: "Not used for a while" },
 };
 const TABS = [["overview", "Overview"], ["runmode", "Run Mode"], ["actions", "Actions"],
   ["notifications", "Notifications"], ["settings", "Settings"]];
@@ -371,18 +373,23 @@ class AirscapePanel extends HTMLElement {
     const tile = (icon, label, value) => `<div class="tile"><ha-icon icon="${icon}"></ha-icon><div><div class="tl">${label}</div><div class="tv">${value}</div></div></div>`;
     const temp = (v) => (v == null ? "—" : `${v}°`);
     const log = (e.log || []).slice(0, 12);
-    return this._fold(`${esc(st.title)}`, `
+    const when = (iso) => (iso ? new Date(iso.length === 10 ? `${iso}T12:00:00` : iso).toLocaleDateString([], { month: "short", day: "numeric" }) : "");
+    const nc = e.next_change;
+    const banners = (e.hibernating ? `<div class="banner sleep"><ha-icon icon="mdi:sleep"></ha-icon><div class="grow"><b>Hibernating</b>${e.hibernate_since ? ` since ${esc(when(e.hibernate_since))}` : ""}${nc?.kind === "start" ? ` · the season starts ${esc(when(nc.date))}` : ""}. The run mode is Off${this._val("hibernate_stop_fan") !== false ? " and the fan is kept off" : ""}.</div><button class="btn accent" data-act="hibernate" data-v="0">Wake up</button></div>` : "")
+      + (e.offline_since ? `<div class="banner off"><ha-icon icon="mdi:lan-disconnect"></ha-icon><div class="grow"><b>The fan isn't answering</b> since ${esc(new Date(e.offline_since).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }))}.${e.watchdog_on ? "" : " The watchdog is off while hibernating."}</div></div>` : "");
+    return banners + this._fold(`${esc(st.title)}`, `
         <div class="tiles" id="live-tiles">${this._tilesHtml()}</div>
         ${SROW("Run mode", "What the fan is set up to do. Off: nothing runs on its own.",
-          `<div class="seg">${ch.run_modes.map((m) => `<button class="${m === e.run_mode ? "on" : ""}" data-act="run-mode" data-v="${esc(m)}">${esc(m)}</button>`).join("")}</div>`)}
+          `<div class="seg">${ch.run_modes.map((m) => `<button class="${m === e.run_mode ? "on" : ""}" data-act="run-mode" data-v="${esc(m)}" ${e.hibernating && m !== "Off" ? 'disabled title="Hibernating: wake up first"' : ""}>${esc(m)}</button>`).join("")}</div>`)}
         ${SROW("Fan speed", `0 is off, ${maxs} is the highest. Starting is refused when the start checks say no.`,
           `<div class="speed"><button class="btn" data-act="speed" data-v="${Math.max(0, f.speed - 1)}" ${f.speed ? "" : "disabled"}>−</button>
-           ${Array.from({ length: maxs + 1 }, (_, i) => `<button class="sp ${i === f.speed ? "on" : ""}" data-act="speed" data-v="${i}">${i === 0 ? "Off" : i}</button>`).join("")}
+           ${Array.from({ length: maxs + 1 }, (_, i) => `<button class="sp ${i === f.speed ? "on" : ""}" data-act="speed" data-v="${i}" ${e.hibernating && this._val("hibernate_stop_fan") !== false && i > 0 ? "disabled" : ""}>${i === 0 ? "Off" : i}</button>`).join("")}
            <button class="btn" data-act="speed" data-v="${Math.min(maxs, f.speed + 1)}">+</button></div>`)}
         ${SROW("Quick actions", "", `<div class="row-btns"><button class="btn" data-act="cmd" data-v="open_shades"><ha-icon icon="mdi:roller-shade"></ha-icon> Open shades</button>
           <button class="btn" data-act="cmd" data-v="close_shades"><ha-icon icon="mdi:roller-shade-closed"></ha-icon> Close shades</button>
-          <button class="btn" data-act="cmd" data-v="add_time" ${f.speed ? "" : "disabled"}><ha-icon icon="mdi:timer-plus-outline"></ha-icon> Add an hour</button></div>`)}`,
-        `${fanState} <span class="badge">${esc(e.run_mode || "")}</span>`)
+          <button class="btn" data-act="cmd" data-v="add_time" ${f.speed ? "" : "disabled"}><ha-icon icon="mdi:timer-plus-outline"></ha-icon> Add an hour</button>
+          ${e.hibernating ? `<button class="btn" data-act="hibernate" data-v="0"><ha-icon icon="mdi:fan-clock"></ha-icon> Wake up</button>` : `<button class="btn" data-act="hibernate" data-v="1"><ha-icon icon="mdi:sleep"></ha-icon> Hibernate</button>`}</div>`)}`,
+        `${fanState} <span class="badge">${esc(e.hibernating ? "Hibernating" : e.run_mode || "")}</span>`)
       + this._fold("House", `
         <div class="tiles">
           ${tile("mdi:home-thermometer-outline", "Indoor", temp(e.indoor))}
@@ -500,7 +507,46 @@ class AirscapePanel extends HTMLElement {
         [`now ${e.cooling_available == null ? "—" : e.cooling_available ? "yes" : "no"} · ${esc(this._val("cooling_margin") ?? 0)}° cooler`, this._actionsSummary("cooling_available")].join(" "));
     // The two panels always show; the parts inside them fold.
     return this._fold("Modes", `<div class="parts">${modes}</div>`, "", true)
-      + this._fold("Temperatures", `<div class="parts">${temps}</div>`, "", true);
+      + this._fold("Temperatures", `<div class="parts">${temps}</div>`, "", true)
+      + this._fold("Season", `<div class="parts">${this._seasonParts()}</div>`, "", true);
+  }
+
+  _seasonParts() {
+    const e = this._state.engine || {}, ch = this._state.choices;
+    const seasons = this._val("seasons") || [];
+    const md = (v) => { const [m, d] = String(v || "").split("-").map(Number); return m ? `${LABEL.months[m - 1]} ${d}` : "?"; };
+    const nc = e.next_change;
+    const when = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
+    const dateCtl = (i, which) => {
+      const [m, d] = String(seasons[i]?.[which] || "01-01").split("-").map(Number);
+      return `<select data-sd="${i}:${which}:m" class="mon">${LABEL.months.map((n, k) => `<option value="${k + 1}" ${k + 1 === m ? "selected" : ""}>${n}</option>`).join("")}</select>
+        <input type="number" min="1" max="31" data-sd="${i}:${which}:d" value="${d || 1}" class="day">`;
+    };
+    const rows = seasons.map((x, i) => `<div class="lrow"><span class="unit">From</span>${dateCtl(i, "start")}<span class="unit">to</span>${dateCtl(i, "end")}
+      <div class="grow"></div><button class="ibtn del" data-act="row-del" data-k="seasons" data-v="${i}" title="Remove"><ha-icon icon="mdi:delete-outline"></ha-icon></button></div>`).join("");
+    return this._sub("Hibernate", "The off-season. While hibernating the run mode is Off and locked; Sleep, Wake, Manual Start, disarm, bypass, shades and cooling available stop. The <b>Hibernate</b> switch entity, the Overview and the season dates turn it on and off.",
+        SROW("Hibernating now", "Applies at once.", SWITCH(`data-hib="1"`, !!e.hibernating, "Hibernate"))
+        + SROW("Keep the fan off", "When it starts (at the wall or anywhere), turn it off at once, open windows or not. Starts from Home Assistant are refused.", this._bool("hibernate_stop_fan", "Keep the fan off"))
+        + SROW("Read the fan every", "While hibernating. A fan started at the wall is seen (and turned off) within this time.", this._num("hibernate_scan_interval", { min: 5, max: 3600, unit: "s" }), this._err("hibernate_scan_interval"))
+        + SROW("Watchdog while hibernating", "Off: no offline alert while hibernating (e.g. when you unplug the fan for the winter).", this._bool("hibernate_watchdog", "Watchdog")),
+        e.hibernating ? `<span class="badge on">hibernating</span>` : "awake")
+      + this._sub("Season dates", "Repeats every year. The end date is the last day of the season. A season may run over New Year.",
+        SROW("Seasons", "", `<div class="rows">${rows || `<div class="muted">No seasons.</div>`}
+          <button class="btn small" data-act="row-add" data-k="seasons" data-v='{"start":"06-01","end":"06-30"}'>+ Add a season</button></div>`, this._err("seasons"), true)
+        + SROW("When a season starts", "While hibernating. Remind me: a notification with <b>Wake up</b> and <b>Remind me in a week</b>.", this._seg("season_start_action", ch.season_actions, LABEL.season_actions))
+        + SROW("When a season ends", "While awake. Remind me: <b>Hibernate now</b> and <b>Not yet</b> (in a week again).", this._seg("season_end_action", ch.season_actions, LABEL.season_actions))
+        + SROW("At", "The time of day for season reminders and hints.", `<input type="time" step="60" data-k="season_time" data-type="time" value="${esc((this._val("season_time") || "").slice(0, 5))}">`, this._err("season_time")),
+        seasons.length ? `${seasons.map((x) => `${md(x.start)} – ${md(x.end)}`).join(" · ")}${nc ? ` · next: ${nc.kind === "start" ? "starts" : "ends"} ${when(nc.date)}` : ""}` : "none")
+      + this._sub("Weather hint", "While hibernating: when the evenings are cool and the house is warm, ask whether to wake up. At most once a week.",
+        SROW("On", "", this._bool("hint_enabled", "Weather hint"))
+        + (this._val("hint_enabled") ? SROW("On at least", "", `<span class="numwrap">${this._num("hint_days", { min: 1, max: 30 })}<span class="unit">of the last</span>${this._num("hint_of", { min: 1, max: 30, unit: "days" })}</span>`, this._err("hint_days") || this._err("hint_of"))
+          + SROW("A warm house", "Indoor at or above this, and cooling available (Temperatures).", this._num("hint_indoor_min", { min: -40, max: 120, step: 0.5, unit: "°" }), this._err("hint_indoor_min"))
+          + SROW("In the evening", "", `<span class="numwrap"><input type="time" step="60" data-k="hint_from" data-type="time" value="${esc((this._val("hint_from") || "").slice(0, 5))}"><span class="unit">to</span><input type="time" step="60" data-k="hint_to" data-type="time" value="${esc((this._val("hint_to") || "").slice(0, 5))}"></span>`, this._err("hint_from") || this._err("hint_to")) : ""),
+        this._val("hint_enabled") ? `${esc(this._val("hint_days"))} of ${esc(this._val("hint_of"))} days · now ${e.warm_evenings ?? 0}` : "off")
+      + this._sub("Not used for a while", "While awake: when the fan hasn't run for a while and the run mode is Off, ask whether to hibernate. At most once a week.",
+        SROW("On", "", this._bool("idle_enabled", "Idle suggestion"))
+        + (this._val("idle_enabled") ? SROW("After", e.last_run ? `Last ran ${esc(when(e.last_run))}.` : "", this._num("idle_days", { min: 1, max: 365, unit: "days" }), this._err("idle_days")) : ""),
+        this._val("idle_enabled") ? `${esc(this._val("idle_days"))} days` : "off");
   }
 
   /** Panels that always show, with their parts as flat rows that fold. */
@@ -514,7 +560,11 @@ class AirscapePanel extends HTMLElement {
   }
 
   _renderActions() {
-    return this._panels([["Starting", () => this._renderStarting()], ["Stopping", () => this._renderStopping()]]);
+    return this._panels([["Starting", () => this._renderStarting()], ["Stopping", () => this._renderStopping()],
+      ["Season", () => this._event("hibernate_on", "Hibernate was turned on: by you, the season's end or a notification. The run mode is Off by then.")
+        + this._event("hibernate_off", "Woke up from hibernate.")],
+      ["Watchdog", () => this._event("fan_offline", "The fan hasn't answered for the watchdog's time (Settings tab).")
+        + this._event("fan_online", "The fan answers again after being offline.")]]);
   }
 
   // ---- Starting: what's checked and done when the fan or the run mode starts
@@ -620,8 +670,8 @@ class AirscapePanel extends HTMLElement {
     const own = (this._val(tkey) || []).length;
     const targets = SROW("Targets", `Empty: the default targets (${esc(this._defaultsText())}).`,
       this._combo(tkey, { kind: "notify", multi: true, placeholder: "Default targets" }), this._err(tkey));
-    let rows = key ? SROW("Send", "Repeat: again every few minutes, until it no longer applies, it has been sent the most times, or someone taps <b>Acknowledge</b>.",
-      this._seg(key, this._state.choices.notify_modes, LABEL.notify_modes), this._err(key)) : "";
+    let rows = key ? SROW("Send", !al.repeat ? "" : "Repeat: again every few minutes, until it no longer applies, it has been sent the most times, or someone taps <b>Acknowledge</b>.",
+      this._seg(key, al.repeat ? this._state.choices.notify_modes : ["off", "once"], LABEL.notify_modes), this._err(key)) : "";
     let repeatSum = "";
     if (mode !== "off") rows += targets;
     if (mode === "repeat") {
@@ -631,14 +681,18 @@ class AirscapePanel extends HTMLElement {
       rows += SROW("Every", `Empty: the default (${esc(this._val("notify_default_every") ?? 10)} min).`, this._num(`notify_${a}_every`, { min: 1, max: 1440, unit: "min", placeholder: String(this._val("notify_default_every") ?? 10) }), this._err(`notify_${a}_every`))
         + SROW("Stop repeating", "", this._seg(`notify_${a}_stop`, ["default", ...this._state.choices.repeat_stop], stopLabels), this._err(`notify_${a}_stop`))
         + (resolved === "max" ? SROW("At most", `Times, the first included. Empty: the default (${esc(this._val("notify_default_max") ?? 6)}).`, this._num(`notify_${a}_max`, { min: 1, max: 100, placeholder: String(this._val("notify_default_max") ?? 6) }), this._err(`notify_${a}_max`)) : "")
-        + (al.cleared ? SROW("Send a message when it clears", { safety: "When the fan runs again.", too_warm: "When the fan runs again.", blocked: "When the fan can start (or starts).", cooling: "When it's no longer cooler outside." }[a] || "", this._bool(`notify_${a}_cleared`, "Cleared message")) : "");
+        + (al.cleared ? SROW("Send a message when it clears", { offline: "When the fan answers again.", safety: "When the fan runs again.", too_warm: "When the fan runs again.", blocked: "When the fan can start (or starts).", cooling: "When it's no longer cooler outside." }[a] || "", this._bool(`notify_${a}_cleared`, "Cleared message")) : "");
       const every = this._val(`notify_${a}_every`) || this._val("notify_default_every") || 10;
       repeatSum = ` · every ${esc(every)} min · ${resolved === "ack" ? "until acknowledged" : `${esc(this._val(`notify_${a}_max`) || this._val("notify_default_max") || 6)} times`}`;
     }
     if (ask) rows = targets;
-    const t = { safety: "safety", too_warm: "too_warm", blocked: "blocked", cooling: "cooling", fan_started: "fan_started", fan_stopped: "fan_stopped", run_mode_on: "run_mode_on", run_mode_off: "run_mode_off" }[a];
+    const t = { offline: "offline", hibernate_stop: "hibernate_stop", season_hint: "season_hint", idle_hint: "idle_hint", safety: "safety", too_warm: "too_warm", blocked: "blocked", cooling: "cooling", fan_started: "fan_started", fan_stopped: "fan_stopped", run_mode_on: "run_mode_on", run_mode_off: "run_mode_off" }[a];
     let strings = "";
-    if (ask) strings = SROW("Title", "", this._text("text_ask_title")) + SROW("Message", "", this._text("text_ask")) + SROW("Button", "", this._text("text_ask_button"));
+    if (a === "season") strings = SROW("Start: title", "", this._text("text_season_start_title")) + SROW("Start: message", "", this._text("text_season_start"))
+      + SROW("End: title", "", this._text("text_season_end_title")) + SROW("End: message", "", this._text("text_season_end"))
+      + SROW("Woke up on its own", "With the start title.", this._text("text_season_auto_wake")) + SROW("Hibernating on its own", "With the end title.", this._text("text_season_auto_hibernate"))
+      + SROW("Buttons", "", `<div class="pair4">${["text_btn_wake", "text_btn_later", "text_btn_hibernate", "text_btn_not_yet"].map((k) => this._text(k)).join("")}</div>`);
+    else if (ask) strings = SROW("Title", "", this._text("text_ask_title")) + SROW("Message", "", this._text("text_ask")) + SROW("Button", "", this._text("text_ask_button"));
     else if (a === "bypass" || a === "bypass_fan") strings = SROW("Turned on: title", "Shared by both bypass lists.", this._text("text_bypass_on_title")) + SROW("Turned on: message", "", this._text("text_bypass_on"))
       + SROW("Restored: title", "", this._text("text_bypass_restored_title")) + SROW("Restored: message", "", this._text("text_bypass_restored"));
     else if (t) {
@@ -665,7 +719,8 @@ class AirscapePanel extends HTMLElement {
       + `</div><div class="fold-intro muted">For richer alerts (camera snapshots, critical alerts, Android channels), make a Smart Repeating Alerts automation with an event trigger on <code>airscape_event</code> and the <code>type</code> you want.</div>`,
       `${n ? `${n} target(s)` : `<span class="warntxt">no targets</span>`} · every ${esc(this._val("notify_default_every") ?? 10)} min · ${stop === "ack" ? "until acknowledged" : `${esc(this._val("notify_default_max") ?? 6)} times`}`, true);
     return defaults + this._panels([
-      ["Fan", () => this._alertCard("fan_started", "Clears when the fan stops.")
+      ["Fan", () => this._alertCard("offline", "The watchdog: the fan hasn't answered for the time on the Settings tab. Clears when it answers again.")
+        + this._alertCard("fan_started", "Clears when the fan stops.")
         + this._alertCard("fan_stopped", "After the fan-stop delay. Clears when the fan starts.")
         + this._alertCard("blocked", "A start check (windows, alarm) refused a start. Clears when a start would be allowed.")],
       ["Run Mode", () => this._alertCard("run_mode_on", "Clears when the run mode is turned off.")
@@ -676,6 +731,10 @@ class AirscapePanel extends HTMLElement {
       ["Temperature", () => this._alertCard("too_warm", "The temperature stop turned the fan off. Clears when the fan runs again.")
         + this._alertCard("cooling", "It became cooler outside than inside (Run Mode tab). Clears when it isn't, or the fan or run mode is turned on.")],
       ["Windows", () => this._alertCard("safety", "The window stop turned the fan off. Clears when the fan runs again.")],
+      ["Season", () => this._alertCard("season", "At a season's start or end: a reminder with buttons, or the news that it switched on its own (Run Mode tab).")
+        + this._alertCard("season_hint", "While hibernating: cool evenings and a warm house. Buttons: wake up, remind me in a week.")
+        + this._alertCard("idle_hint", "While awake: the fan hasn't run for a while. Buttons: hibernate now, not yet.")
+        + this._alertCard("hibernate_stop", "The fan started while hibernating and was turned off.")],
     ]);
   }
 
@@ -689,6 +748,10 @@ class AirscapePanel extends HTMLElement {
       + SROW("Wait for the doors to open for at most", "Starting from off, the fan reports speed 0 until its doors are open.", this._num("door_timeout", { min: 10, max: 600, unit: "s" }), this._err("door_timeout"))
       + SROW("Unavailable after this many failed polls in a row", "Until then the last state is kept.", this._num("failures_before_unavailable", { min: 1, max: 20 }), this._err("failures_before_unavailable"))
       + SROW("Show in the sidebar", "This page is always under the integration's Configure.", this._bool("sidebar", "Sidebar")))
+    + this._card("Watchdog", "Alerts when the fan stops answering (Notifications → Fan → Fan offline). On by default; whether it stays on while hibernating is on Run Mode → Season.",
+      SROW("On", "", this._bool("watchdog", "Watchdog"))
+      + (this._val("watchdog") ? SROW("When the fan hasn't answered for", "A missed poll or two don't count (Unavailable after… above).", this._num("watchdog_delay", { min: 1, max: 1440, unit: "min" }), this._err("watchdog_delay")) : ""),
+      this._val("watchdog") ? `${esc(this._val("watchdog_delay") ?? 5)} min` : `<span class="warntxt">off</span>`)
     + this._renderPorting();
   }
 
@@ -783,6 +846,7 @@ class AirscapePanel extends HTMLElement {
     if (act === "row-up") { const rows = [...(this._val(k) || [])], i = Number(v); [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; this._set(k, rows, true); return; }
     if (act === "clear-code") { this._set("alarm_code", "", true); return; }
     if (act === "run-mode") { this._cmd("run_mode", v); return; }
+    if (act === "hibernate") { this._cmd("hibernate", v === "1"); return; }
     if (act === "speed") { this._cmd("speed", Number(v)); return; }
     if (act === "cmd") { this._cmd(v); return; }
     if (act === "port-export") { this._portExport(); return; }
@@ -825,6 +889,18 @@ class AirscapePanel extends HTMLElement {
     if (t.dataset.actChange === "fan") { this._entryId = t.value; this._draft = null; this._errors = {}; this._reload(); return; }
     if (t.dataset.preset) { if (t.value !== "") this._cmd("preset", Number(t.value), t.dataset.preset); return; }
     if (t.dataset.safety) { this._cmd("safety", t.checked, t.dataset.safety); return; }
+    if (t.dataset.hib) { this._cmd("hibernate", t.checked); return; }
+    if (t.dataset.sd) {
+      const [i, which, part] = t.dataset.sd.split(":");
+      const rows = [...(this._val("seasons") || [])];
+      const cur = { ...(rows[i] || {}) };
+      let [m, d] = String(cur[which] || "01-01").split("-").map(Number);
+      if (part === "m") m = Number(t.value); else d = Math.max(1, Math.min(31, Number(t.value) || 1));
+      cur[which] = `${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+      rows[i] = cur;
+      this._set("seasons", rows);
+      return;
+    }
     if (t.dataset.multi) {
       const k = t.dataset.multi, cur = new Set(this._val(k) || []);
       if (t.checked) cur.add(t.value); else cur.delete(t.value);
@@ -925,6 +1001,7 @@ const STYLE = `
   .seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--divider-color); border-radius: 6px; overflow: hidden; }
   .seg button { background: none; border: 0; padding: 7px 12px; font: inherit; font-size: 14px; color: var(--primary-text-color); cursor: pointer; }
   .seg button + button { border-left: 1px solid var(--divider-color); }
+  .seg button[disabled], .sp[disabled] { opacity: .35; cursor: default; }
   .seg button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .speed { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .sp { min-width: 34px; padding: 6px 8px; border: 1px solid var(--divider-color); border-radius: 6px; background: none; color: var(--primary-text-color); font: inherit; cursor: pointer; }
@@ -1027,6 +1104,16 @@ const STYLE = `
   .sfold-b > .subh { margin-left: 0; margin-right: 0; }
   .sfold-b > .subh:first-child, .rowsbox > .subh:first-child { border-top: 0; padding-top: 0; margin-top: var(--ltek-sp-1); }
   .subh + .srow, .subh + .fold-intro + .srow { border-top: 0 !important; }
+  .banner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin: 0 0 16px; border-radius: var(--ltek-r-panel);
+    border: 1px solid var(--divider-color); background: var(--card-background-color); }
+  .banner ha-icon { --mdc-icon-size: 26px; }
+  .banner.sleep { border-color: var(--as-c-theme-accent); }
+  .banner.sleep ha-icon { color: var(--as-c-theme-accent); }
+  .banner.off { border-color: var(--ltek-c-error); }
+  .banner.off ha-icon { color: var(--ltek-c-error); }
+  select.mon { width: auto; min-width: 74px; }
+  input.day { width: 64px; }
+  .pair4 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .wchips { display: flex; flex-wrap: wrap; gap: 6px; }
   .wchip { font-size: 13px; padding: 3px 10px; border-radius: 12px; background: var(--secondary-background-color); }
   .wchip b { font-weight: 500; margin-left: 4px; }

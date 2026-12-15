@@ -1,5 +1,27 @@
 # Changelog
 
+## v2026.12.15.9
+
+- **Watchdog**: when the fan hasn't answered for 5 minutes (a setting), a **Fan offline** notification (repeats by
+  default) and a **Fan back online** message when it answers again. On by default (Settings tab). New **Fan online**
+  sensor, and *fan offline* / *fan back online* events with their own actions (Actions → Watchdog).
+- **Hibernate** for the off-season: a **Hibernate** switch entity, a banner on the Overview with **Wake up**, and
+  Run Mode → Season → Hibernate. While hibernating:
+  - the run mode is Off and locked, and Sleep, Wake, Manual Start, disarm, bypass, shades and cooling available stop;
+  - **the fan is kept off** (on by default): if it starts, at the wall or anywhere, it's turned off at once, open
+    windows or not, with a notification; starts from Home Assistant are refused;
+  - the fan is read every 60 seconds (a setting);
+  - the watchdog stays on, unless you switch it off for hibernating.
+- **Seasons**: date windows that repeat every year (e.g. Jun 1 – Jun 30, Aug 15 – Sep 20; over New Year too). When
+  one starts or ends: a reminder with buttons (*Wake up* / *Remind me in a week*, *Hibernate now* / *Not yet*), or it
+  switches on its own and tells you, or nothing. By default: remind at the start, switch on its own at the end.
+- **Weather hint** while hibernating: cool evenings and a warm house (indoor 74° or more) on 3 of the last 5 days →
+  "wake Airscape up?". **Not used for a while** while awake: no run in 21 days → "hibernate?". Each at most once a
+  week; all the numbers are settings.
+- New notifications under **Season** (reminders, the weather hint, not used for a while, the fan started while
+  hibernating) and **Fan** (fan offline). *Hibernate on* / *off* events with their own actions (Actions → Season).
+- A notification sent **once** now also gets its **cleared** message (it used to need Repeat).
+
 ## v2026.12.15.8
 
 - **Actions** tab (was Starting and Stopping): a **Starting** and a **Stopping** panel, always shown, each step and

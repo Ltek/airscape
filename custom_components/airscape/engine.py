@@ -56,6 +56,7 @@ from .const import (
     ALERTS,
     ASK_CLOSE_ACTION,
     ASK_CLOSE_TAG,
+    CLEARED_ALERTS,
     CONF_ALARM_CODE,
     CONF_ALARM_PANEL,
     CONF_ASK_TIMEOUT,
@@ -125,6 +126,7 @@ from .const import (
     SPEED_PRESETS,
     fallback_key,
 )
+from .season import SeasonMixin
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -210,7 +212,7 @@ class Program:
     cancel: CALLBACK_TYPE | None = None
 
 
-class AirscapeEngine:
+class AirscapeEngine(SeasonMixin):
     """Everything the integration does on its own."""
 
     def __init__(self, hass: HomeAssistant, coordinator) -> None:
@@ -245,8 +247,10 @@ class AirscapeEngine:
         self._stop_hold = Hold(hass, 0, self._fan_stopped)
         self._started = False
         self._program_key: tuple = ()
+        self._season_init()
         self._sun_wake: CALLBACK_TYPE | None = None
         self._repeats: dict[str, dict[str, Any]] = {}
+        self._once: dict[str, dict[str, Any]] = {}
         self._ack_unsub: CALLBACK_TYPE | None = None
         self.next_wake: datetime | None = None
 
@@ -301,6 +305,7 @@ class AirscapeEngine:
     # ------------------------------------------------------------------ start / stop
     async def async_start(self) -> None:
         self._program_key = self._program_config()
+        await self._season_start()
         await self._async_setup_watchers()
         self._started = True
         self._evaluate_house(initial=True)
@@ -377,9 +382,11 @@ class AirscapeEngine:
             self._schedule_sun_wake()
             self._unsubs.append(self._cancel_sun_wake)
         self._unsubs.append(self.coordinator.async_add_listener(self._fan_update))
+        self._season_watchers()
 
     @callback
     def async_stop(self) -> None:
+        self._season_stop()
         for state in self._repeats.values():
             if state["cancel"]:
                 state["cancel"]()
@@ -427,6 +434,8 @@ class AirscapeEngine:
         previous = self.run_mode
         if value == previous:
             return
+        if self.hibernating and value != RUN_MODE_OFF:
+            raise HomeAssistantError("Airscape is hibernating: wake it up first")
         self.run_mode = value
         self.blocked_reason = None
         self._cancel_program(f"Run mode changed to {value}")
@@ -473,6 +482,9 @@ class AirscapeEngine:
 
     async def async_check_start(self, source: str) -> None:
         """Refuse a start that the guards don't allow. Raises HomeAssistantError."""
+        if self.hibernate_stops_fan:
+            self.record("blocked", f"Start refused ({source}): hibernating")
+            raise HomeAssistantError("Airscape is hibernating: wake it up first")
         reason = self._start_blocked_reason()
         if reason is None:
             return
@@ -511,6 +523,7 @@ class AirscapeEngine:
     # ------------------------------------------------------------------ fan transitions
     @callback
     def _fan_update(self) -> None:
+        self._watchdog_update()
         data = self.coordinator.data or {}
         speed = int(data.get("fanspd") or 0)
         prev = self._prev_speed
@@ -549,6 +562,10 @@ class AirscapeEngine:
             # Someone started it: a safety block no longer applies.
             self.blocked_reason = None
         self.record("start", f"Fan started at speed {self.speed}")
+        self._season_track_house()
+        if self.hibernating:
+            if await self._hibernate_fan_started():
+                return
         # Started while every window was already closed: stop it again (safety).
         # (Too warm only acts when it becomes too warm, as the automation it replaces did.)
         if self._windows_hold.fired:
@@ -558,7 +575,7 @@ class AirscapeEngine:
             "multi": RUN_MODE_MULTI,
             "no_fan": RUN_MODE_NO_FAN,
         }.get(self.opt(CONF_MANUAL_START))
-        if self.run_mode == RUN_MODE_OFF and start_mode:
+        if self.run_mode == RUN_MODE_OFF and start_mode and not self.hibernating:
             await self.async_set_run_mode(start_mode, "Fan started")
         await self._keep_bypass_on()
         for name in ("safety", "too_warm", "blocked"):
@@ -618,15 +635,16 @@ class AirscapeEngine:
             limit = self.opt(CONF_COOLING_MAX_OUTDOOR)
             if limit not in (None, ""):
                 cooling = cooling and self.outdoor <= float(limit)
-        if cooling and self.cooling_available is False and not initial:
+        if cooling and self.cooling_available is False and not initial and not self.hibernating:
             self.hass.async_create_task(self._cooling_now(), eager_start=False)
-        elif not cooling and self.cooling_available and "cooling" in self._repeats:
+        elif not cooling and self.cooling_available and ("cooling" in self._repeats or "cooling" in self._once):
             self.hass.async_create_task(
                 self.clear_alert("cooling", "No longer cooler outside", cleared=True),
                 eager_start=False,
             )
         self.cooling_available = cooling
-        if "blocked" in self._repeats and self._start_blocked_reason() is None:
+        self._season_track_house()
+        if ("blocked" in self._repeats or "blocked" in self._once) and self._start_blocked_reason() is None:
             self.hass.async_create_task(
                 self.clear_alert("blocked", "The fan can start", cleared=True), eager_start=False
             )
@@ -732,6 +750,8 @@ class AirscapeEngine:
     # ------------------------------------------------------------------ programs
     @callback
     def _program_trigger(self) -> None:
+        if self.hibernating:
+            return
         self.hass.async_create_task(self._start_sleep_program(), eager_start=False)
 
     async def _start_sleep_program(self) -> None:
@@ -777,6 +797,8 @@ class AirscapeEngine:
 
     @callback
     def _wake(self, _now: datetime) -> None:
+        if self.hibernating:
+            return
         mode = self.run_mode
         if mode not in (RUN_MODE_MULTI, RUN_MODE_CONSTANT):
             return
@@ -920,6 +942,8 @@ class AirscapeEngine:
         self.record("shades", f"Closed {len(shades)} shade(s)")
 
     async def _close_shades_after_stop(self) -> None:
+        if self.hibernating:
+            return
         when = self.opt(CONF_CLOSE_WHEN)
         if not self.opt(CONF_CLOSE_SHADES) or when == "never":
             return
@@ -1025,6 +1049,8 @@ class AirscapeEngine:
         return "bypass" if entity_id in (self.opt(CONF_BYPASS_RUN_MODE) or []) else "bypass_fan"
 
     async def _keep_bypass_on(self) -> None:
+        if self.hibernating:
+            return
         for entity_id in self._bypass_entities():
             state = self.hass.states.get(entity_id)
             if state is not None and state.state == "off":
@@ -1039,7 +1065,7 @@ class AirscapeEngine:
                 )
 
     async def _bypass_turned_off(self, entity_id: str) -> None:
-        if entity_id not in self._bypass_entities():
+        if self.hibernating or entity_id not in self._bypass_entities():
             return
         domain = entity_id.split(".", 1)[0]
         await self._call(domain, "turn_on", {"entity_id": entity_id})
@@ -1123,6 +1149,8 @@ class AirscapeEngine:
         targets = self.alert_targets(name)
         if mode == "once":
             await self.async_notify(title, message, targets=targets)
+            if name in CLEARED_ALERTS:  # remembered, so its "cleared" message can follow
+                self._once[name] = {"title": title, "targets": targets, "cancel": None, "once": True}
             return
         await self.clear_alert(name, None, silent=True)
         every, most = self.alert_repeat(name)
@@ -1160,16 +1188,17 @@ class AirscapeEngine:
         self, name: str, why: str | None, cleared: bool = False, silent: bool = False
     ) -> None:
         """Stop a repeating alert. cleared: also send its cleared message, when that's on."""
-        state = self._repeats.pop(name, None)
+        state = self._repeats.pop(name, None) or self._once.pop(name, None)
         if state is None:
             return
         if state["cancel"]:
             state["cancel"]()
         if silent:
             return
-        await self.async_notify(
-            None, "clear_notification", data={"tag": f"airscape_{name}"}, targets=state["targets"]
-        )
+        if not state.get("once"):
+            await self.async_notify(
+                None, "clear_notification", data={"tag": f"airscape_{name}"}, targets=state["targets"]
+            )
         if why:
             self.record("alert", f"{name} alert cleared: {why}")
         if cleared and self.opt(f"notify_{name}_cleared"):
@@ -1233,6 +1262,7 @@ class AirscapeEngine:
             "cooling_available": self.cooling_available,
             "last_stop": self.last_stop,
             "log": list(self.log)[:20],
+            **self.season_snapshot(),
         }
 
 

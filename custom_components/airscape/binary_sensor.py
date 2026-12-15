@@ -45,6 +45,11 @@ WINDOWS = BinarySensorEntityDescription(
     key="windows_open", translation_key="windows_open", device_class=BinarySensorDeviceClass.WINDOW
 )
 
+ONLINE = BinarySensorEntityDescription(
+    key="online", translation_key="online", device_class=BinarySensorDeviceClass.CONNECTIVITY,
+    entity_category=EntityCategory.DIAGNOSTIC,
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -59,6 +64,7 @@ async def async_setup_entry(
     entities += [
         AirscapeHouseBinarySensor(coordinator, COOLING),
         AirscapeHouseBinarySensor(coordinator, WINDOWS),
+        AirscapeOnline(coordinator, ONLINE),
     ]
     async_add_entities(entities)
 
@@ -92,3 +98,16 @@ class AirscapeHouseBinarySensor(AirscapeEngineEntity, BinarySensorEntity):
         if self.entity_description.key == "windows_open":
             return {"windows": self.engine.windows}
         return {"indoor": self.engine.indoor, "outdoor": self.engine.outdoor}
+
+
+class AirscapeOnline(AirscapeEngineEntity, BinarySensorEntity):
+    """Whether the fan answers (the watchdog's view: a missed poll or two don't count)."""
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.last_update_success
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        snap = self.engine.season_snapshot()
+        return {"offline_since": snap["offline_since"], "watchdog": snap["watchdog_on"]}

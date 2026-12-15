@@ -25,6 +25,8 @@ SWITCHES = (
     ),
 )
 
+HIBERNATE = SwitchEntityDescription(key="hibernate", translation_key="hibernate")
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -32,7 +34,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the safety switches."""
-    async_add_entities(AirscapeSafetySwitch(entry.runtime_data, d) for d in SWITCHES)
+    coordinator = entry.runtime_data
+    async_add_entities(
+        [*(AirscapeSafetySwitch(coordinator, d) for d in SWITCHES), AirscapeHibernate(coordinator, HIBERNATE)]
+    )
 
 
 class AirscapeSafetySwitch(AirscapeEngineEntity, SwitchEntity, RestoreEntity):
@@ -55,3 +60,32 @@ class AirscapeSafetySwitch(AirscapeEngineEntity, SwitchEntity, RestoreEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         self.engine.set_safety(self.entity_description.key, False)
+
+
+class AirscapeHibernate(AirscapeEngineEntity, SwitchEntity, RestoreEntity):
+    """The off-season: the run mode is Off and locked, and (by default) the fan never runs. Kept across restarts."""
+
+    @property
+    def icon(self) -> str:
+        return "mdi:sleep" if self.is_on else "mdi:fan-clock"
+
+    async def async_added_to_hass(self) -> None:
+        last = await self.async_get_last_state()
+        if last is not None and last.state in ("on", "off"):
+            self.engine.restore_hibernate(last.state == "on")
+        await super().async_added_to_hass()
+
+    @property
+    def is_on(self) -> bool:
+        return self.engine.hibernating
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        snap = self.engine.season_snapshot()
+        return {k: snap[k] for k in ("hibernate_since", "in_season", "next_change", "pending")}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self.engine.async_set_hibernate(True, "Switched on")
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.engine.async_set_hibernate(False, "Switched off")

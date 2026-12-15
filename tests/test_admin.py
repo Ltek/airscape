@@ -224,3 +224,21 @@ async def test_state_lists_each_labels_windows(hass, setup, hass_ws_client) -> N
         reg.async_update_entity(e.entity_id, labels={label.label_id})
     st = (await _ws(hass_ws_client, hass, {"type": "airscape/admin/state"}))["result"]
     assert st["choices"]["label_windows"][label.label_id] == ["binary_sensor.test_w1", "cover.test_w2"]
+
+
+async def test_season_settings_and_hibernate_command(hass, setup, hass_ws_client) -> None:
+    res = await _ws(hass_ws_client, hass, {"type": "airscape/admin/save", "entry_id": setup.entry_id, "options": {
+        "seasons": [{"start": "6-1", "end": "06-30"}, {"start": "08-15", "end": "09-20"}],
+        "season_time": "08:30", "hint_from": "18:00", "watchdog_delay": 10}})
+    assert res["result"]["saved"], res
+    assert setup.options["seasons"][0] == {"start": "06-01", "end": "06-30"}
+    assert setup.options["season_time"] == "08:30:00"
+    bad = await _ws(hass_ws_client, hass, {"type": "airscape/admin/save", "entry_id": setup.entry_id,
+                                           "options": {"seasons": [{"start": "13-01", "end": "06-30"}]}})
+    assert "seasons" in bad["result"]["errors"]
+    ok = await _ws(hass_ws_client, hass, {"type": "airscape/admin/command", "entry_id": setup.entry_id,
+                                          "command": "hibernate", "value": True})
+    assert ok["success"]
+    st = (await _ws(hass_ws_client, hass, {"type": "airscape/admin/state"}))["result"]
+    assert st["engine"]["hibernating"] is True
+    assert st["engine"]["next_change"]["kind"] == "start"
